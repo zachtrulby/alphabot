@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api-client";
 import {
@@ -8,6 +7,7 @@ import {
   type MetricMode,
   workspaceLane,
 } from "@/lib/gamified-agents";
+import { DashboardNav } from "../dashboard-nav";
 import { AgentChip } from "../gamified/agent-chip";
 import { AgentEditorSheet } from "../gamified/agent-editor-sheet";
 import { ArenaSnapshot } from "../gamified/arena-snapshot";
@@ -298,17 +298,7 @@ export function MindMapClient() {
               Strategy mind map
             </h1>
           </div>
-          <div className="row" style={{ gap: "0.5rem" }}>
-            <Link className="btn btn-ghost" href="/dashboard/agents">
-              Agents
-            </Link>
-            <Link className="btn btn-ghost" href="/dashboard/arena">
-              Arena
-            </Link>
-            <Link className="btn btn-ghost" href="/dashboard">
-              ← Dashboard
-            </Link>
-          </div>
+          <DashboardNav />
         </div>
 
         <p className="muted" style={{ marginTop: 0, maxWidth: "42rem" }}>

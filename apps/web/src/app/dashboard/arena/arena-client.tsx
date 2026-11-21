@@ -16,6 +16,7 @@ import {
   type UiMetricWindow,
   WARMUP_SAMPLES,
 } from "@/lib/gamified-agents";
+import { DashboardNav } from "../dashboard-nav";
 
 type MetricBoard = "hitRate" | "profit" | "score";
 
@@ -96,9 +97,7 @@ export function ArenaClient({
         <p className="muted" style={{ fontSize: "0.9rem" }}>
           Enable the <code>gamified_agents</code> feature flag for this workspace, then refresh.
         </p>
-        <Link className="btn btn-ghost" href="/dashboard">
-          ← Dashboard
-        </Link>
+        <DashboardNav />
       </main>
     );
   }
@@ -110,14 +109,7 @@ export function ArenaClient({
           <p className="ag-kicker">Alphabot · your arena</p>
           <h1 style={{ margin: "0.2rem 0 0", fontSize: "1.75rem", letterSpacing: "-0.02em" }}>Arena</h1>
         </div>
-        <div className="row" style={{ gap: "0.5rem" }}>
-          <Link className="btn btn-ghost" href="/dashboard/agents">
-            Agents
-          </Link>
-          <Link className="btn btn-ghost" href="/dashboard">
-            ← Dashboard
-          </Link>
-        </div>
+        <DashboardNav />
       </div>
 
       <p className="ar-honesty muted">

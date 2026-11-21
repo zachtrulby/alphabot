@@ -320,6 +320,58 @@ button {
   font-size: 0.85em;
 }
 
+/* V2 dashboard hub + shared primary nav */
+.dash-shell {
+  max-width: 1100px;
+  margin: 2rem auto;
+  padding: 0 1.25rem 3rem;
+}
+.dash-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+.dash-nav-link {
+  padding: 0.35rem 0.65rem;
+  font-size: 0.85rem;
+}
+.dash-nav-link.is-active {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.dash-ia {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  margin-bottom: 1rem;
+}
+.dash-ia-card {
+  display: grid;
+  gap: 0.35rem;
+  padding: 1rem 1.1rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.dash-ia-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+}
+.dash-ia-label {
+  font-weight: 600;
+  font-size: 1.05rem;
+  letter-spacing: -0.01em;
+}
+.dash-ia-blurb {
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
 /* Agents collection (.ag-*) + Arena (.ar-*) — gamified layer */
 .ag-shell,
 .ar-shell {
