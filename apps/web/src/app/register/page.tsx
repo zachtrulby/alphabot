@@ -29,13 +29,17 @@ export default function RegisterPage() {
       setError("Account created but sign-in failed");
       return;
     }
-    router.push("/dashboard");
+    router.push("/dashboard/getting-started");
     router.refresh();
   }
 
   return (
     <main style={{ maxWidth: 420, margin: "4rem auto", padding: "0 1.25rem" }}>
       <h1>Create account</h1>
+      <p className="muted" style={{ marginTop: 0 }}>
+        After register you land in a Getting Started walkthrough: paper workspace, Webull sandbox signup, and API keys
+        in the UI.
+      </p>
       <form onSubmit={onSubmit} className="card" style={{ display: "grid", gap: "0.75rem" }}>
         <label>
           <div className="muted" style={{ fontSize: "0.85rem" }}>

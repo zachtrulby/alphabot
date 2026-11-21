@@ -23,7 +23,7 @@ Set `NEXTAUTH_URL=http://localhost:3000` (or match `WEB_PORT` if you remap the p
 npm run docker:up
 ```
 
-Open [http://localhost:3000](http://localhost:3000) → **Register**. You land in:
+Open [http://localhost:3000](http://localhost:3000) → **Register**. You land on **Getting Started** (`/dashboard/getting-started`), then can skip to the dashboard. Defaults:
 
 | Default | Value |
 |---|---|
@@ -32,7 +32,7 @@ Open [http://localhost:3000](http://localhost:3000) → **Register**. You land i
 | Active profile | Balanced crypto (`BTC/USDT`, `ETH/USDT`, `SOL/USDT`) |
 | Kill switch | Off |
 
-Confirm on **Dashboard** (`/dashboard`): mode is **paper**, kill is off. Worker logs should include:
+The walkthrough also covers signing up for Webull’s sandbox (paper trading) API and pasting App Key / App Secret in the UI. Confirm on **Dashboard** (`/dashboard`): mode is **paper**, kill is off. Worker logs should include:
 
 `listening on queues: ingestion, backtest, execution, signal, reconcile, scheduler`
 

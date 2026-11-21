@@ -5,6 +5,7 @@ import { isLiveMode, riskProfileSchema, validateLossLimit, type BotMode } from "
 import { prisma } from "@/lib/prisma";
 import { getWorkspaceForUser } from "@/lib/workspace";
 import { liveReadiness } from "@/lib/broker";
+import { GETTING_STARTED_FLAG } from "@/lib/onboarding";
 import { lossLimitRecommendationFor } from "@/lib/risk";
 
 const patchSchema = z.object({
@@ -25,6 +26,9 @@ export async function GET() {
   const ws = await getWorkspaceForUser(session.user.id);
   const user = await prisma.user.findUnique({ where: { id: session.user.id } });
   const rp = riskProfileSchema.safeParse(ws.riskProfile);
+  const gettingStarted = await prisma.featureFlag.findUnique({
+    where: { workspaceId_key: { workspaceId: ws.id, key: GETTING_STARTED_FLAG } },
+  });
   return NextResponse.json({
     workspaceId: ws.id,
     botMode: ws.botMode,
@@ -37,6 +41,7 @@ export async function GET() {
     fractionalEnabled: ws.fractionalEnabled,
     liveTradingEnabled: ws.liveTradingEnabled,
     riskLevel: rp.success ? rp.data.level : null,
+    gettingStartedCompleted: gettingStarted?.enabled === true,
     liveReadiness: await liveReadiness(ws),
   });
 }

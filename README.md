@@ -40,7 +40,9 @@ This is software for your own account. It is not investment advice, and it is no
 
 ## Getting started
 
-For a paper-only walkthrough (start the bot, watch fills, mind-map alerts, and portfolio windows), see **[docs/quick-start-paper-trading.md](docs/quick-start-paper-trading.md)**.
+After **Register**, Alphabot opens an in-app **Getting Started** walkthrough (`/dashboard/getting-started`): workspace defaults, the full Webull sandbox (paper trading) signup path, App Key / App Secret entered in the UI (encrypted per workspace — not env files), optional market data, and the strategy mind map. Resume it anytime from the dashboard.
+
+For a paper-only ops walkthrough (start the bot, watch fills, mind-map alerts, and portfolio windows), see **[docs/quick-start-paper-trading.md](docs/quick-start-paper-trading.md)**.
 
 You need Docker. The stack is Postgres, Redis, the web app, the worker, and a Python broker sidecar.
 

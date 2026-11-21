@@ -16,6 +16,9 @@ export default function HomePage() {
         <Link className="btn btn-ghost" href="/login">
           Sign in
         </Link>
+        <Link className="btn btn-ghost" href="/dashboard/getting-started">
+          Getting Started
+        </Link>
         <Link className="btn btn-ghost" href="/dashboard">
           Dashboard
         </Link>
