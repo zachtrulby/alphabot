@@ -262,6 +262,7 @@ No order-book heatmap and no sub-second tape. Free IEX quotes and a 15-minute de
 | `services/broker-sidecar` | Python service that wraps the Webull SDK. Reached only over the internal Docker network. |
 | `docs/quick-start-paper-trading.md` | Default paper-mode quick start: open bot, watch fills, alerts/logs, portfolio time windows. |
 | `docs/gamified-agents-architecture.md` | Agent versions, mode-scoped hit-rate/profit, scoring, and leaderboard API contracts. |
+| `docs/performance-scoring.md` | Hit-rate / profitUsd / profitVolumeUsd / composite score writers across modes. |
 | `docs/WEBULL_PLAN.md` | Design notes, policy rules, and the rollout stages behind the wizard. |
 
 ## Development
