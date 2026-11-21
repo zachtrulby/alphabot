@@ -2,16 +2,19 @@ import { createHash } from "node:crypto";
 import {
   SCORE_FORMULA_VERSION,
   agentVersionConfigSchema,
+  assertMetricModeForBotMode,
+  botModeToMetricMode,
   computeAgentScore,
   strategyProfileSchema,
+  summarizeOutcomes,
+  type BotMode,
+  type MetricMode,
+  type MetricWindow,
 } from "@alphabot/core-domain";
 import type { PrismaClient } from "@alphabot/db";
+import { outcomeHit, scoreBacktestMetrics, shadowMarkPnl } from "@alphabot/quant";
 
 const WINDOWS = ["all", "7d", "30d", "budget_period"] as const;
-
-function idempotencyKey(simulationRunId: string): string {
-  return createHash("sha256").update(`backtest|${simulationRunId}`).digest("hex");
-}
 
 function hashConfig(config: unknown): string {
   return createHash("sha256").update(JSON.stringify(config)).digest("hex");
@@ -27,6 +30,210 @@ function slugify(name: string): string {
   return base.length > 0 ? base : "agent";
 }
 
+function outcomeKey(parts: string[]): string {
+  return createHash("sha256").update(parts.join("|")).digest("hex");
+}
+
+export type AgentRef = { agentId: string; agentVersionId: string };
+
+/** Lazy backfill StrategyProfile → Agent + AgentVersion. */
+export async function ensureAgentForProfile(
+  prisma: PrismaClient,
+  workspaceId: string,
+  strategyProfileId: string,
+): Promise<AgentRef | null> {
+  const profile = await prisma.strategyProfile.findFirst({
+    where: { id: strategyProfileId, workspaceId },
+  });
+  if (!profile) return null;
+
+  if (profile.agentId) {
+    const agent = await prisma.agent.findUnique({
+      where: { id: profile.agentId },
+      include: { versions: { orderBy: { version: "desc" }, take: 1 } },
+    });
+    const versionId = agent?.activeVersionId ?? agent?.versions[0]?.id;
+    if (agent && versionId) return { agentId: agent.id, agentVersionId: versionId };
+  }
+
+  const config = strategyProfileSchema.parse(profile.configJson);
+  const baseSlug = slugify(profile.name);
+  let slug = baseSlug;
+  for (let i = 0; i < 20; i++) {
+    const candidate = i === 0 ? baseSlug : `${baseSlug}-${i + 1}`;
+    const clash = await prisma.agent.findFirst({
+      where: { workspaceId, slug: candidate },
+      select: { id: true },
+    });
+    if (!clash) {
+      slug = candidate;
+      break;
+    }
+  }
+  const agent = await prisma.agent.create({
+    data: { workspaceId, slug, displayName: profile.name, origin: "custom" },
+  });
+  const version = await prisma.agentVersion.create({
+    data: {
+      agentId: agent.id,
+      version: 1,
+      configJson: config,
+      configHash: hashConfig(config),
+      changeSummary: "Backfilled from StrategyProfile",
+      createdBy: "system",
+    },
+  });
+  await prisma.agent.update({
+    where: { id: agent.id },
+    data: { activeVersionId: profile.isActive ? version.id : version.id },
+  });
+  await prisma.strategyProfile.update({
+    where: { id: profile.id },
+    data: { agentId: agent.id },
+  });
+  return { agentId: agent.id, agentVersionId: version.id };
+}
+
+export async function resolveActiveAgent(
+  prisma: PrismaClient,
+  workspaceId: string,
+): Promise<AgentRef | null> {
+  const profile = await prisma.strategyProfile.findFirst({
+    where: { workspaceId, isActive: true },
+  });
+  if (!profile) return null;
+  return ensureAgentForProfile(prisma, workspaceId, profile.id);
+}
+
+function windowStart(window: MetricWindow, budgetStartedAt: Date | null, now = new Date()): Date | null {
+  if (window === "7d") return new Date(now.getTime() - 7 * 86_400_000);
+  if (window === "30d") return new Date(now.getTime() - 30 * 86_400_000);
+  if (window === "budget_period") return budgetStartedAt;
+  return null;
+}
+
+/** Rebuild agent-level snapshots for one mode from the ledger. */
+export async function refreshModeSnapshots(
+  prisma: PrismaClient,
+  input: { workspaceId: string; agentId: string; metricMode: MetricMode },
+) {
+  const ws = await prisma.workspace.findUnique({ where: { id: input.workspaceId } });
+  const now = new Date();
+  const unit = input.metricMode === "backtest" ? "simulated" : "usd";
+
+  for (const window of WINDOWS) {
+    const since = windowStart(window, ws?.budgetStartedAt ?? null, now);
+    const outcomes = await prisma.agentTradeOutcome.findMany({
+      where: {
+        agentId: input.agentId,
+        workspaceId: input.workspaceId,
+        metricMode: input.metricMode,
+        ...(since ? { resolvedAt: { gte: since } } : {}),
+      },
+      orderBy: { resolvedAt: "asc" },
+    });
+    const summary = summarizeOutcomes(outcomes.map((o) => ({ hit: o.hit, pnlUsd: Number(o.pnlUsd) })));
+    const watermark = outcomes.at(-1)?.resolvedAt ?? null;
+    await prisma.agentMetricSnapshot.upsert({
+      where: {
+        agentId_metricMode_window_scopeKey: {
+          agentId: input.agentId,
+          metricMode: input.metricMode,
+          window,
+          scopeKey: "",
+        },
+      },
+      create: {
+        agentId: input.agentId,
+        agentVersionId: null,
+        scopeKey: "",
+        metricMode: input.metricMode,
+        window,
+        hitRate: summary.hitRate,
+        profitUsd: summary.profitUsd,
+        profitVolumeUsd: summary.profitVolumeUsd,
+        tradeCount: summary.tradeCount,
+        decisionCount: summary.decisionCount,
+        score: summary.score,
+        scoreFormulaVersion: SCORE_FORMULA_VERSION,
+        unit,
+        sourceWatermark: watermark,
+        computedAt: now,
+      },
+      update: {
+        hitRate: summary.hitRate,
+        profitUsd: summary.profitUsd,
+        profitVolumeUsd: summary.profitVolumeUsd,
+        tradeCount: summary.tradeCount,
+        decisionCount: summary.decisionCount,
+        score: summary.score,
+        scoreFormulaVersion: SCORE_FORMULA_VERSION,
+        unit,
+        sourceWatermark: watermark,
+        computedAt: now,
+      },
+    });
+  }
+}
+
+export async function recordRealizedOutcome(
+  prisma: PrismaClient,
+  input: {
+    workspaceId: string;
+    agent: AgentRef;
+    metricMode: MetricMode;
+    botMode?: BotMode;
+    symbol: string;
+    side: "buy" | "sell";
+    pnlUsd: number;
+    notionalUsd: number;
+    decisionAt?: Date;
+    resolvedAt?: Date;
+    orderIntentId?: string;
+    brokerOrderId?: string;
+    botRunId?: string;
+    simulationRunId?: string;
+    idempotencyParts: string[];
+  },
+) {
+  if (input.botMode && !assertMetricModeForBotMode(input.botMode, input.metricMode)) {
+    throw new Error(`mode isolation: botMode=${input.botMode} cannot write metricMode=${input.metricMode}`);
+  }
+  const resolvedAt = input.resolvedAt ?? new Date();
+  const decisionAt = input.decisionAt ?? resolvedAt;
+  const hit = outcomeHit(input.pnlUsd);
+  const idempotencyKey = outcomeKey([input.metricMode, ...input.idempotencyParts]);
+
+  await prisma.agentTradeOutcome.upsert({
+    where: { idempotencyKey },
+    create: {
+      workspaceId: input.workspaceId,
+      agentId: input.agent.agentId,
+      agentVersionId: input.agent.agentVersionId,
+      metricMode: input.metricMode,
+      symbol: input.symbol,
+      side: input.side,
+      decisionAt,
+      resolvedAt,
+      hit,
+      pnlUsd: input.pnlUsd,
+      notionalUsd: Math.max(input.notionalUsd, 1e-8),
+      orderIntentId: input.orderIntentId,
+      brokerOrderId: input.brokerOrderId,
+      botRunId: input.botRunId,
+      simulationRunId: input.simulationRunId,
+      idempotencyKey,
+    },
+    update: {},
+  });
+
+  await refreshModeSnapshots(prisma, {
+    workspaceId: input.workspaceId,
+    agentId: input.agent.agentId,
+    metricMode: input.metricMode,
+  });
+}
+
 /** Ensure StrategyProfile has a linked Agent + version, then write backtest ledger + snapshots. */
 export async function recordBacktestMetrics(
   prisma: PrismaClient,
@@ -39,100 +246,48 @@ export async function recordBacktestMetrics(
       meanReturnPct: number;
       paths: number;
       maxDrawdownPct?: number;
+      sharpe?: number;
     };
   },
 ) {
-  const profile = await prisma.strategyProfile.findFirst({
-    where: { id: input.strategyProfileId, workspaceId: input.workspaceId },
-  });
-  if (!profile) return;
+  const agent = await ensureAgentForProfile(prisma, input.workspaceId, input.strategyProfileId);
+  if (!agent) return;
 
-  let agentId = profile.agentId;
-  let versionId: string | null = null;
-
-  if (!agentId) {
-    const config = strategyProfileSchema.parse(profile.configJson);
-    const baseSlug = slugify(profile.name);
-    let slug = baseSlug;
-    for (let i = 0; i < 20; i++) {
-      const candidate = i === 0 ? baseSlug : `${baseSlug}-${i + 1}`;
-      const clash = await prisma.agent.findFirst({
-        where: { workspaceId: input.workspaceId, slug: candidate },
-        select: { id: true },
-      });
-      if (!clash) {
-        slug = candidate;
-        break;
-      }
-    }
-    const agent = await prisma.agent.create({
-      data: {
-        workspaceId: input.workspaceId,
-        slug,
-        displayName: profile.name,
-        origin: "custom",
-      },
-    });
-    const version = await prisma.agentVersion.create({
-      data: {
-        agentId: agent.id,
-        version: 1,
-        configJson: config,
-        configHash: hashConfig(config),
-        changeSummary: "Backfilled from StrategyProfile (backtest)",
-        createdBy: "system",
-      },
-    });
-    await prisma.agent.update({
-      where: { id: agent.id },
-      data: { activeVersionId: profile.isActive ? version.id : null },
-    });
-    await prisma.strategyProfile.update({
-      where: { id: profile.id },
-      data: { agentId: agent.id },
-    });
-    agentId = agent.id;
-    versionId = version.id;
-  } else {
-    const agent = await prisma.agent.findUnique({
-      where: { id: agentId },
-      include: { versions: { orderBy: { version: "desc" }, take: 1 } },
-    });
-    versionId = agent?.activeVersionId ?? agent?.versions[0]?.id ?? null;
-  }
-
-  if (!agentId || !versionId) return;
-
-  const version = await prisma.agentVersion.findUniqueOrThrow({ where: { id: versionId } });
+  const version = await prisma.agentVersion.findUniqueOrThrow({ where: { id: agent.agentVersionId } });
   const config = agentVersionConfigSchema.parse(version.configJson);
-  const profitUsd = (input.metrics.meanReturnPct / 100) * config.maxNotionalUsd;
-  const profitVolumeUsd = Math.max(0, profitUsd);
-  const hitRate = Math.min(1, Math.max(0, input.metrics.winRate));
-  const decisionCount = input.metrics.paths;
-  const score = computeAgentScore({ hitRate, profitVolumeUsd, decisionCount });
+  const scored = scoreBacktestMetrics(
+    {
+      winRate: input.metrics.winRate,
+      meanReturnPct: input.metrics.meanReturnPct,
+      paths: input.metrics.paths,
+      maxDrawdownPct: input.metrics.maxDrawdownPct ?? 0,
+      sharpe: input.metrics.sharpe ?? 0,
+    },
+    config.maxNotionalUsd,
+  );
   const now = new Date();
-  const key = idempotencyKey(input.simulationRunId);
+  const key = outcomeKey(["backtest", input.simulationRunId]);
 
   await prisma.agentTradeOutcome.upsert({
     where: { idempotencyKey: key },
     create: {
       workspaceId: input.workspaceId,
-      agentId,
-      agentVersionId: versionId,
+      agentId: agent.agentId,
+      agentVersionId: agent.agentVersionId,
       metricMode: "backtest",
       symbol: config.symbols[0] ?? "PORTFOLIO",
       side: "buy",
       decisionAt: now,
       resolvedAt: now,
-      hit: profitUsd > 0,
-      pnlUsd: profitUsd,
+      hit: scored.profitUsd > 0,
+      pnlUsd: scored.profitUsd,
       notionalUsd: config.maxNotionalUsd,
       simulationRunId: input.simulationRunId,
       idempotencyKey: key,
     },
     update: {
-      hit: profitUsd > 0,
-      pnlUsd: profitUsd,
+      hit: scored.profitUsd > 0,
+      pnlUsd: scored.profitUsd,
       notionalUsd: config.maxNotionalUsd,
       resolvedAt: now,
     },
@@ -142,38 +297,38 @@ export async function recordBacktestMetrics(
     await prisma.agentMetricSnapshot.upsert({
       where: {
         agentId_metricMode_window_scopeKey: {
-          agentId,
+          agentId: agent.agentId,
           metricMode: "backtest",
           window,
           scopeKey: "",
         },
       },
       create: {
-        agentId,
+        agentId: agent.agentId,
         agentVersionId: null,
         scopeKey: "",
         metricMode: "backtest",
         window,
-        hitRate,
-        profitUsd,
-        profitVolumeUsd,
-        tradeCount: decisionCount,
-        decisionCount,
-        maxDrawdownPct: input.metrics.maxDrawdownPct ?? null,
-        score,
+        hitRate: scored.hitRate,
+        profitUsd: scored.profitUsd,
+        profitVolumeUsd: scored.profitVolumeUsd,
+        tradeCount: scored.tradeCount,
+        decisionCount: scored.decisionCount,
+        maxDrawdownPct: scored.maxDrawdownPct,
+        score: scored.score,
         scoreFormulaVersion: SCORE_FORMULA_VERSION,
         unit: "simulated",
         sourceWatermark: now,
         computedAt: now,
       },
       update: {
-        hitRate,
-        profitUsd,
-        profitVolumeUsd,
-        tradeCount: decisionCount,
-        decisionCount,
-        maxDrawdownPct: input.metrics.maxDrawdownPct ?? null,
-        score,
+        hitRate: scored.hitRate,
+        profitUsd: scored.profitUsd,
+        profitVolumeUsd: scored.profitVolumeUsd,
+        tradeCount: scored.tradeCount,
+        decisionCount: scored.decisionCount,
+        maxDrawdownPct: scored.maxDrawdownPct,
+        score: scored.score,
         scoreFormulaVersion: SCORE_FORMULA_VERSION,
         unit: "simulated",
         sourceWatermark: now,
@@ -182,3 +337,89 @@ export async function recordBacktestMetrics(
     });
   }
 }
+
+export async function openShadowLot(
+  prisma: PrismaClient,
+  input: {
+    workspaceId: string;
+    agent: AgentRef;
+    symbol: string;
+    side: "buy" | "sell";
+    notionalUsd: number;
+    entryPx: number;
+    botRunId?: string;
+    orderIntentId?: string;
+  },
+) {
+  return prisma.shadowOpenLot.create({
+    data: {
+      workspaceId: input.workspaceId,
+      agentId: input.agent.agentId,
+      agentVersionId: input.agent.agentVersionId,
+      symbol: input.symbol,
+      side: input.side,
+      notionalUsd: input.notionalUsd,
+      entryPx: input.entryPx,
+      botRunId: input.botRunId,
+      orderIntentId: input.orderIntentId,
+    },
+  });
+}
+
+/** Resolve open shadow lots for a symbol at mid, then optionally open a new lot. */
+export async function resolveShadowLotsAndOpen(
+  prisma: PrismaClient,
+  input: {
+    workspaceId: string;
+    symbol: string;
+    mid: number;
+    botRunId: string;
+    next?: { side: "buy" | "sell"; notionalUsd: number };
+  },
+) {
+  const agent = await resolveActiveAgent(prisma, input.workspaceId);
+  if (!agent) return;
+
+  const openLots = await prisma.shadowOpenLot.findMany({
+    where: { workspaceId: input.workspaceId, symbol: input.symbol },
+    orderBy: { openedAt: "asc" },
+  });
+
+  for (const lot of openLots) {
+    const pnlUsd = shadowMarkPnl({
+      side: lot.side as "buy" | "sell",
+      notionalUsd: Number(lot.notionalUsd),
+      entryPx: Number(lot.entryPx),
+      exitPx: input.mid,
+    });
+    await recordRealizedOutcome(prisma, {
+      workspaceId: input.workspaceId,
+      agent: { agentId: lot.agentId, agentVersionId: lot.agentVersionId },
+      metricMode: "shadow",
+      botMode: "live_shadow",
+      symbol: lot.symbol,
+      side: lot.side as "buy" | "sell",
+      pnlUsd,
+      notionalUsd: Number(lot.notionalUsd),
+      decisionAt: lot.openedAt,
+      botRunId: input.botRunId,
+      orderIntentId: lot.orderIntentId ?? undefined,
+      idempotencyParts: ["shadow", lot.id],
+    });
+    await prisma.shadowOpenLot.delete({ where: { id: lot.id } });
+  }
+
+  if (input.next && input.next.notionalUsd > 0) {
+    await openShadowLot(prisma, {
+      workspaceId: input.workspaceId,
+      agent,
+      symbol: input.symbol,
+      side: input.next.side,
+      notionalUsd: input.next.notionalUsd,
+      entryPx: input.mid,
+      botRunId: input.botRunId,
+    });
+  }
+}
+
+export { botModeToMetricMode, computeAgentScore };

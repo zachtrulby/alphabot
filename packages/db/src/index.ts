@@ -9,6 +9,7 @@ export type {
   AgentVersion,
   AgentMetricSnapshot,
   AgentTradeOutcome,
+  ShadowOpenLot,
   StrategyProfile,
   BotInstance,
 } from "@prisma/client";

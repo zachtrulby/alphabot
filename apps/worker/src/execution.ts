@@ -352,6 +352,7 @@ async function executePaper(
 
   const qty = notional / px;
   let cash = Number(paper.cashUsd);
+  let realizedPnlUsd: number | null = null;
   if (side === "buy") {
     cash -= notional;
     if (idx >= 0) {
@@ -362,6 +363,7 @@ async function executePaper(
   } else {
     cash += notional;
     const p = positions[idx]!;
+    realizedPnlUsd = qty * (px - p.avgPx);
     const nq = p.qty - qty;
     if (nq <= 1e-9) positions.splice(idx, 1);
     else positions[idx] = { ...p, qty: nq };
@@ -372,12 +374,35 @@ async function executePaper(
     "PnLUpdate",
     `Paper fill · ${side} ${qty.toFixed(4)} ${intent.symbol} @ $${px.toFixed(2)}`,
     `Filled at the ${side === "buy" ? "ask" : "bid"} from ${quote.source}. Paper cash now $${cash.toFixed(2)}.`,
-    json({ px, qty, cash, source: quote.source }),
+    json({ px, qty, cash, source: quote.source, realizedPnlUsd }),
     { orderIntentId: intent.id },
   );
   await chain.finish("completed");
   await prisma.auditEvent.create({
     data: { userId: ws.userId, action: "order_executed", metaJson: json({ orderIntentId: intent.id, mode: "paper", px, qty }) },
   });
+  if (side === "sell" && realizedPnlUsd != null) {
+    try {
+      const { resolveActiveAgent, recordRealizedOutcome } = await import("./lib/agent-metrics.js");
+      const agent = await resolveActiveAgent(prisma, ws.id);
+      if (agent) {
+        await recordRealizedOutcome(prisma, {
+          workspaceId: ws.id,
+          agent,
+          metricMode: "paper",
+          botMode: "paper",
+          symbol: intent.symbol,
+          side: "sell",
+          pnlUsd: realizedPnlUsd,
+          notionalUsd: notional,
+          orderIntentId: intent.id,
+          botRunId: chain.runId,
+          idempotencyParts: ["paper", intent.id],
+        });
+      }
+    } catch (e) {
+      console.warn("[worker] paper score dual-write failed", (e as Error).message);
+    }
+  }
   return { executed: intent.id };
 }

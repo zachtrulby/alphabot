@@ -92,6 +92,7 @@ model Workspace {
   mindMapEdges                MindMapEdge[]
   agents                      Agent[]
   agentTradeOutcomes          AgentTradeOutcome[]
+  shadowOpenLots              ShadowOpenLot[]
   createdAt                   DateTime           @default(now())
   updatedAt                   DateTime           @updatedAt
 }
@@ -228,6 +229,7 @@ model Agent {
   versions          AgentVersion[]         @relation("AgentVersions")
   metricSnapshots   AgentMetricSnapshot[]
   tradeOutcomes     AgentTradeOutcome[]
+  shadowOpenLots    ShadowOpenLot[]
   strategyProfile   StrategyProfile?
   createdAt         DateTime               @default(now())
   updatedAt         DateTime               @updatedAt
@@ -251,11 +253,32 @@ model AgentVersion {
   activeForAgent  Agent?                 @relation("AgentActiveVersion")
   metricSnapshots AgentMetricSnapshot[]
   tradeOutcomes   AgentTradeOutcome[]
+  shadowOpenLots  ShadowOpenLot[]
   botInstances    BotInstance[]
 
   @@unique([agentId, version])
   @@index([agentId])
   @@index([configHash])
+}
+
+/// Open shadow proposals awaiting quote resolution (scoring).
+model ShadowOpenLot {
+  id             String       @id @default(cuid())
+  workspaceId    String
+  workspace      Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  agentId        String
+  agent          Agent        @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  agentVersionId String
+  agentVersion   AgentVersion @relation(fields: [agentVersionId], references: [id], onDelete: Cascade)
+  symbol         String
+  side           String
+  notionalUsd    Decimal      @db.Decimal(20, 8)
+  entryPx        Decimal      @db.Decimal(20, 8)
+  botRunId       String?
+  orderIntentId  String?
+  openedAt       DateTime     @default(now())
+
+  @@index([workspaceId, symbol, openedAt])
 }
 
 /// Rolled aggregates per metricMode × window (never mix modes).

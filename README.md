@@ -217,6 +217,7 @@ Architecture contracts are on `main` ([`docs/gamified-agents-architecture.md`](d
 | `services/broker-sidecar` | Python Webull SDK wrapper (internal Docker network only) |
 | `docs/quick-start-paper-trading.md` | Paper-mode ops: start bot, fills, alerts/logs, portfolio windows |
 | `docs/gamified-agents-architecture.md` | Agent versions, mode-scoped hit-rate/profit, scoring, and leaderboard API contracts |
+| `docs/performance-scoring.md` | Hit-rate / profitUsd / profitVolumeUsd / composite score writers across modes |
 | `docs/WEBULL_PLAN.md` | Broker design + rollout stages |
 | `docs/V2_PLAN.md` | Mind-map / autonomous-trading plan |
 
