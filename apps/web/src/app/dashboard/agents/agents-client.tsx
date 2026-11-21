@@ -17,6 +17,7 @@ import {
   type MetricMode,
   workspaceLane,
 } from "@/lib/gamified-agents";
+import { DashboardNav } from "../dashboard-nav";
 import { AgentEditorSheet } from "../gamified/agent-editor-sheet";
 import { ModeTrophyRow } from "../gamified/mode-trophy-row";
 
@@ -134,9 +135,7 @@ export function AgentsClient() {
         <p className="muted" style={{ fontSize: "0.9rem" }}>
           Enable the <code>gamified_agents</code> feature flag for this workspace, then refresh.
         </p>
-        <Link className="btn btn-ghost" href="/dashboard">
-          ← Dashboard
-        </Link>
+        <DashboardNav />
       </main>
     );
   }
@@ -150,14 +149,7 @@ export function AgentsClient() {
             Agents
           </h1>
         </div>
-        <div className="row" style={{ gap: "0.5rem" }}>
-          <Link className="btn btn-ghost" href="/dashboard/arena">
-            Arena
-          </Link>
-          <Link className="btn btn-ghost" href="/dashboard">
-            ← Dashboard
-          </Link>
-        </div>
+        <DashboardNav />
       </div>
 
       <p className="muted" style={{ marginTop: 0, maxWidth: "40rem" }}>

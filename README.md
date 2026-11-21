@@ -1,10 +1,10 @@
 # Alphabot
 
-**Research a strategy. Watch every decision. Trade only when you opt in — in a brokerage account you already own.**
+**Create agents. Rank them honestly. Follow every decision on a live mind map — and trade only when you opt in, in a brokerage account you already own.**
 
-Alphabot is an algorithmic trading workspace for quants: run strategy bots at scale, follow each tick on a live mind map, and (after a readiness checklist) place policy-gated orders through **your** Webull cash account. Money stays with the broker. Alphabot holds encrypted App Key / App Secret, respects a budget you set, and never withdraws funds.
+Alphabot is a V2 algorithmic trading workspace: **gamified Agents / Arena**, an observable **strategy mind map**, and **Connect** (Webull) for broker onboarding. Money stays with the broker. Alphabot holds encrypted App Key / App Secret, respects a budget you set, and never withdraws funds.
 
-> **Status on `main`.** Paper trading, Getting Started / Webull walkthrough, Connect Webull wizard, V2 mind map UX, and the full safety pipeline are implemented and tested against mock broker + mock quotes. Real Webull sandbox/live still needs API keys from [Webull’s developer portal](https://developer.webull.com/). Not investment advice — software for your own account.
+> **Status on `main`.** Agents collection, Arena leaderboards, V2 mind map UX, Connect Webull / Getting Started onboarding, paper trading, and the full safety pipeline are implemented and tested against mock broker + mock quotes. Real Webull sandbox/live still needs API keys from [Webull’s developer portal](https://developer.webull.com/). Not investment advice — software for your own account.
 
 ---
 
@@ -28,6 +28,7 @@ Alphabot is an algorithmic trading workspace for quants: run strategy bots at sc
 |---|---|
 | Bots you can **trust enough to leave running** | Kill switch, loss limit, settled-cash rules, live-beta gate |
 | To **see why** a tick bought, sold, or held | Strategy mind map: quote → features → signal → policy → fill |
+| To **collect & compete** with strategy bots | Agents collection + Arena boards by hit-rate and profit **per mode** |
 | Paper first, live later | Default `$100k` paper portfolio; sandbox → shadow → live checklist |
 | Your keys, your custody | Webull stays custodian; budget and bot book stay separate from other holdings |
 
@@ -39,19 +40,21 @@ Alphabot is an algorithmic trading workspace for quants: run strategy bots at sc
 
 | Feature | What you get |
 |---|---|
+| **Agents** | Collection grid at `/dashboard/agents` — create / edit / activate / clone strategy bots (feature flag `gamified_agents`) |
+| **Arena** | Mode-honest leaderboards at `/dashboard/arena` — hit-rate and profit volume per backtest / shadow / paper / live |
+| **Strategy mind map** | Live decision chain (Market → … → Fill), stage chips, live fill strip, `+$notional` bursts; active agent chip + arena snapshot |
+| **Connect Webull** | Risk questionnaire → budget / loss limit → market data → broker validate + test order → equity presets → go-live checklist |
+| **Getting Started** | First-run walkthrough after register (`/dashboard/getting-started`) — paper path + sandbox key entry |
 | **Paper trading** | Simulated portfolio fills against quotes. No broker keys required. Ops walkthrough: [`docs/quick-start-paper-trading.md`](docs/quick-start-paper-trading.md) |
-| **Getting Started** | In-app walkthrough after register (`/dashboard/getting-started`): workspace defaults, full **Webull sandbox** signup path, App Key / App Secret in the UI (encrypted per workspace) |
-| **Connect Webull wizard** | Risk questionnaire → budget / loss limit → market data → broker validate + test order → equity presets → go-live checklist |
-| **V2 strategy mind map** | Two-pane live decision chain (Market → … → Fill), stage chips, live fill strip, `+$notional` burst animations on new fills |
 | **Trading modes** | Paper → Shadow → Live (limited) → Live (full), with the same policy engine throughout |
 | **Market data** | Free real-time IEX bid/ask via Alpaca or Tiingo; Finnhub as freshness check; mock feed for demos |
-| **Research loop** | Crypto + equity presets, synthetic OHLCV seeding, Monte Carlo backtest queue |
-| **Operator live gate** | `npm run live-beta -- enable|disable` — live modes stay off until an operator enables the workspace |
+| **Operator live gate** | `npm run live-beta -- enable\|disable` — live modes stay off until an operator enables the workspace |
 
-### Coming next (product UI not shipped)
+### Coming next
 
-- **Gamified agents** — rank and improve strategy bots by **hit-rate** and **profit** across **backtest / shadow / paper / live**, with mode-honest scores (paper never looks like live). **On `main` now:** architecture doc + Zod API contracts + pure scoring helpers in `packages/core-domain` ([`docs/gamified-agents-architecture.md`](docs/gamified-agents-architecture.md)). **Not shipped yet:** leaderboards, agent collection UI, or live metric pipelines.
-- **Trading visualizations** — price charts with orders, bot equity curves, feed-quality over time. Card timeline is live; charts are next. See [Roadmap](#roadmap).
+- **Mind map canvas (V2.1)** — React Flow cards + causal edges, live stream, reasoning drawer ([`docs/V2_PLAN.md`](docs/V2_PLAN.md))
+- **Paper autonomy + performance cards (V2.2)** — budget-enforced paper loop on the map
+- **Trading visualizations** — price charts with orders, bot equity curves, feed-quality over time
 
 ---
 
@@ -63,7 +66,7 @@ A workspace is always in one mode. Live modes stay off until the checklist passe
 |---|---|
 | **Paper** | Fills in a simulated portfolio. Default after register. |
 | **Shadow** | Real broker + real quotes; full decision trail; **sends nothing**. |
-| **Live, limited** | Limit orders inside your budget — what the wizard offers first. |
+| **Live, limited** | Limit orders inside your budget — what Connect offers first. |
 | **Live, full** | Same gates; prefer limited until you’ve read live mind-map cards. |
 
 **Before any order leaves the bot**
@@ -74,6 +77,8 @@ A workspace is always in one mode. Live modes stay off until the checklist passe
 - No new buys in the last 15 minutes of the US cash session
 - Stale quote (>2s) or wide spread (>30 bps) → no price
 - Submit timeout → lookup by id, never blind resend
+
+Arena ranks never mix modes. Past hit-rate and profit do not guarantee future results.
 
 ---
 
@@ -97,7 +102,7 @@ npm run docker:up
 # If port 3000 is taken: WEB_PORT=3001 npm run docker:up  (and match NEXTAUTH_URL)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) → **Register**. You land on **Getting Started**, then the dashboard in **paper** mode (`$100,000` cash, Balanced crypto preset).
+Open [http://localhost:3000](http://localhost:3000) → **Register**. You land on **Getting Started**, then the V2 dashboard hub (`/dashboard`) with **Agents**, **Arena**, **Mind map**, and **Connect**.
 
 | Command | Purpose |
 |---|---|
@@ -116,11 +121,11 @@ Worker logs should include: `listening on queues: ingestion, backtest, execution
 
 ### 2. Paper trading (no keys)
 
-Arm the bot, watch fills, follow mind-map cards and portfolio windows:
+Arm the bot, watch fills, follow mind-map cards:
 
 → **[`docs/quick-start-paper-trading.md`](docs/quick-start-paper-trading.md)**
 
-Cheat sheet: wizard **Go live** → Paper → **Start bot** · Mind map → **Run one tick now** · Dashboard → **Test buy BTC/USDT ($250)**.
+Cheat sheet: Connect **Go live** → Paper → **Start bot** · Mind map → **Run one tick now** · Agents → activate a preset.
 
 ### 3. External API accounts (toward live)
 
@@ -148,24 +153,26 @@ Limit prices come from a free real-time feed — not a paid Webull quote plan.
 | **Finnhub** (token) | Trades only — freshness check, never pricing |
 | **Mock** | Instant demos; swap out before trusting fills |
 
-Connect under Getting Started (mock one-click) or **Connect Webull → Market data**.
-
-In-app detail for the full signup + key paste path: **Dashboard → Getting Started**.
+Connect under Getting Started (mock one-click) or **Connect → Market data**.
 
 ---
 
 ## Usage overview
 
+Primary product IA after sign-in (`/dashboard`):
+
 | Surface | Job |
 |---|---|
-| **Dashboard** | Mode, kill switch, paper portfolio, research tools, order intents; broker panel when connected |
-| **Getting Started** | First-run Webull sandbox + keys + mind-map orientation |
-| **Connect Webull** | Full readiness wizard (risk → budget → data → broker → strategy → go live) |
-| **Strategy mind map** | Per-symbol tick runs; live decision chain and fill theater |
+| **Agents** | Collection + create/edit/activate strategy bots |
+| **Arena** | Rankings by hit-rate and profit volume (per mode) |
+| **Strategy mind map** | Live decision chain and fill theater |
+| **Connect** | Broker / market-data onboarding (Webull wizard) |
+
+**Dashboard hub** (`/dashboard`) links those four surfaces and keeps workspace mode / kill switch / budget controls. **Getting Started** remains the first-run walkthrough (not primary nav). The former V1 wizard-first dashboard UI is preserved under `/dashboard/legacy` and **redirects** to the V2 hub until wiring is reconciled.
 
 **Scheduler:** ~every 15 minutes while the bot is started (paper also ticks when the market is closed). Reconcile ~every 30 seconds when the market is open or an order is working.
 
-Design notes for the broker path: [`docs/WEBULL_PLAN.md`](docs/WEBULL_PLAN.md). Mind-map product direction: [`docs/V2_PLAN.md`](docs/V2_PLAN.md).
+Design notes: [`docs/V2_PLAN.md`](docs/V2_PLAN.md) · [`docs/gamified-agents-architecture.md`](docs/gamified-agents-architecture.md) · [`docs/WEBULL_PLAN.md`](docs/WEBULL_PLAN.md).
 
 ---
 
@@ -175,8 +182,8 @@ Don’t skip stages — each unlocks a stronger kind of order.
 
 | Stage | Goal |
 |---|---|
-| **1. Paper** | Learn dashboard + mind map ([paper quick start](docs/quick-start-paper-trading.md)) |
-| **2. Mock wizard** | Questionnaire, budget, mock feed/broker, validate + test order, activate an equity preset |
+| **1. Paper** | Agents + mind map ([paper quick start](docs/quick-start-paper-trading.md)) |
+| **2. Mock Connect** | Questionnaire, budget, mock feed/broker, validate + test order, activate an agent |
 | **3. Webull sandbox** | Real sandbox keys + real IEX feed; stay on paper or move to **shadow** for ≥1 session |
 | **4. Shadow (multi-session)** | Full pipeline on your account data; no orders. Novices also wait 7 days after sandbox test |
 | **5. Live, small** | `live-beta enable` → live Webull key → green checklist → **Live (limited)** → watch broker panel; practice kill switch |
@@ -187,21 +194,15 @@ Raise budget, **Live (full)**, or fractional shares only after you’ve read tha
 
 ## Roadmap
 
-### Trading visualizations
+V2 delivery phases live in [`docs/V2_PLAN.md`](docs/V2_PLAN.md). Near-term product UI:
 
-Today: numbers, tables, and the mind-map card timeline. Data for charts already exists (quotes, orders, fills, bot book, Monte Carlo). Next builds when the workflow above is in daily use:
-
-| Horizon | Views |
+| Horizon | Focus |
 |---|---|
-| **Next** | Price + bot orders for one session/symbol · working-order panel · mind map as pan/zoom graph |
-| **Then** | Bot equity / cash / positions · backtest equity curve · feed quality · fill-estimate calibration · shadow replay |
-| **Later** | Bad-day MC distribution · multi-symbol day board · re-price ladder · preset compare |
+| **Next** | Mind map canvas (React Flow), live stream, reasoning drawer |
+| **Then** | Budget-enforced paper autonomy + performance cards on the map |
+| **Later** | Live limited CEX path with reconciliation; optional MC/regime branch edges |
 
-No order-book heatmap or sub-second tape — free IEX + a 15-minute cycle don’t support them. Personal holdings stay separate from the bot book.
-
-### Gamified agents
-
-Architecture contracts are on `main` ([`docs/gamified-agents-architecture.md`](docs/gamified-agents-architecture.md) + `packages/core-domain` scoring helpers). Product UI (agent collection, arena / leaderboards, live metric pipelines) is still ahead. Treat strategy profiles as **agents** scored by hit-rate and profit **per mode** (backtest / shadow / paper / live). Mind map stays the “why”; arena / collection is the long game. Do not treat landing-page “rate performance objectively” copy as a shipped leaderboard.
+Scoring contracts: [`docs/gamified-agents-architecture.md`](docs/gamified-agents-architecture.md) · [`docs/performance-scoring.md`](docs/performance-scoring.md).
 
 ---
 
@@ -209,10 +210,10 @@ Architecture contracts are on `main` ([`docs/gamified-agents-architecture.md`](d
 
 | Path | Role |
 |---|---|
-| `apps/web` | Next.js: dashboard, Getting Started, wizard, mind map, HTTP API |
+| `apps/web` | Next.js: V2 dashboard (Agents, Arena, mind map, Connect), Getting Started, HTTP API |
 | `apps/worker` | Signal, execution, reconcile, scheduler; `src/cli/live-beta.ts` |
 | `packages/core-domain` | Policy, risk profile, strategy presets, market clock, gamified-agent metric contracts |
-| `packages/quant` | Limit pricing, fill estimate, sizing, Monte Carlo |
+| `packages/quant` | Limit pricing, fill estimate, sizing, Monte Carlo, scoring helpers |
 | `packages/venues` | Broker / market-data ports, mocks, sidecar client |
 | `services/broker-sidecar` | Python Webull SDK wrapper (internal Docker network only) |
 | `docs/quick-start-paper-trading.md` | Paper-mode ops: start bot, fills, alerts/logs, portfolio windows |

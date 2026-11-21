@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { WebullApiKeyForm } from "@/components/onboarding/webull-api-key-form";
 import { WEBULL_LINKS } from "@/lib/onboarding";
+import { DashboardNav } from "../../dashboard-nav";
 
 type Readiness = { ready: boolean; items: { code: string; ok: boolean; label: string; detail?: string }[] };
 type Workspace = {
@@ -96,10 +97,11 @@ export function ConnectWebullClient() {
   return (
     <main style={{ maxWidth: 860, margin: "2rem auto", padding: "0 1.25rem" }}>
       <div className="row" style={{ justifyContent: "space-between", marginBottom: "1rem" }}>
-        <h1 style={{ margin: 0 }}>Connect Webull</h1>
-        <Link className="btn btn-ghost" href="/dashboard">
-          ← Dashboard
-        </Link>
+        <div>
+          <p className="ag-kicker">Alphabot · connect</p>
+          <h1 style={{ margin: "0.2rem 0 0" }}>Connect Webull</h1>
+        </div>
+        <DashboardNav />
       </div>
       <p className="muted" style={{ marginTop: 0 }}>
         The bot trades a separate budget inside your Webull cash account with limit orders. Your own holdings are never
