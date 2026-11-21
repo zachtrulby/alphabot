@@ -1,0 +1,138 @@
+# Quick start: paper trading
+
+Run Alphabot in its default **paper** mode, watch fills as they land, and follow opens/closes through mind-map cards, audit logs, and the paper portfolio over several time windows.
+
+Paper mode fills against quotes in a simulated portfolio. No broker keys required. (Webull sandbox is a separate later path.)
+
+---
+
+## 1. Boot the default paper workspace
+
+```bash
+cp .env.example .env
+openssl rand -hex 32          # ENCRYPTION_KEY
+openssl rand -base64 32       # AUTH_SECRET
+openssl rand -hex 32          # SIDECAR_TOKEN
+```
+
+Set `NEXTAUTH_URL=http://localhost:3000` (or match `WEB_PORT` if you remap the port).
+
+```bash
+npm run docker:up
+```
+
+Open [http://localhost:3000](http://localhost:3000) → **Register**. You land in:
+
+| Default | Value |
+|---|---|
+| Mode | `paper` |
+| Paper cash | `$100,000` |
+| Active profile | Balanced crypto (`BTC/USDT`, `ETH/USDT`, `SOL/USDT`) |
+| Kill switch | Off |
+
+Confirm on **Dashboard** (`/dashboard`): mode is **paper**, kill is off. Worker logs should include:
+
+`listening on queues: ingestion, backtest, execution, signal, reconcile, scheduler`
+
+---
+
+## 2. Open (start) the bot
+
+**Start bot** lives on the Connect Webull wizard’s **Go live** step — not the main dashboard row.
+
+1. Open **Connect Webull** → `/dashboard/connect/webull`
+2. You can skip broker/data keys for this walkthrough (paper uses the mock feed when none is connected)
+3. On **Go live**, keep mode **Paper** → click **Start bot**
+
+That arms the scheduler (`POST /api/v1/bot` → `{ "action": "start" }`). In paper mode the bot ticks about every **15 minutes** even when the US cash session is closed (`TICK_INTERVAL_MINUTES`, default `15`).
+
+**Faster loop (optional):** on **Mind map** (`/dashboard/mind-map`) click **Run one tick now** to queue one pass over every symbol in the active profile.
+
+---
+
+## 3. Watch real-time paper trades
+
+There is no WebSocket trade stream yet. Treat these surfaces as live:
+
+| Surface | What to watch | Cadence |
+|---|---|---|
+| **Paper portfolio** (dashboard) | Cash + positions JSON after each fill | Refresh after ticks / test buy |
+| **Order intents** (dashboard) | `pending` → `executed` / `rejected` | After each intent |
+| **Mind map** | Per-symbol run cards ending in `PnLUpdate` | After each tick |
+| **Broker / live panel** | Snapshot when a broker is connected | Polls every **15s** |
+
+**Smoke fill (immediate):** Dashboard → **Test buy BTC/USDT ($250)**. That creates an order intent, the worker fills at the ask, and the paper portfolio updates.
+
+**Autonomous fill:** leave the bot running, or force **Run one tick now**. Open the newest mind-map run. A completed trade ends with a card like:
+
+`Paper fill · buy … @ $…` → paper cash after the fill.
+
+Buys fill at the **ask**, sells at the **bid**. Holds are normal — most ticks do not trade.
+
+---
+
+## 4. Alerts, notifications, and logs on open/close
+
+Alphabot does not send email, Slack, push, or toast alerts yet. Capture opens and closes from the decision trail and audit log:
+
+### Notifications (in-app)
+
+- Mind-map **`PnLUpdate`** — fill alert (open or add-to / reduce position)
+- Mind-map **`PolicyDecision` / `ErrorOrReject`** — trade wanted but blocked (kill switch, budget, etc.)
+- Dashboard status line after **Start bot** / mode changes
+
+### Logs
+
+| Log | Where | What you see on open/close |
+|---|---|---|
+| Mind-map run | `/dashboard/mind-map` → run → cards | Quote → signal → policy → **`PnLUpdate`** with side, qty, px, cash |
+| Audit event | DB `AuditEvent` / MCP `explain_last_decision` | `order_executed` with `{ mode: "paper", px, qty }` |
+| Order intent | Dashboard order list | Status `executed`, `executedAt` set |
+| Paper portfolio | Dashboard **Paper portfolio** | Position added/increased on buy; qty reduced or removed on sell |
+| Worker stdout | Docker worker logs | Queue listener line (fills are not printed per order) |
+
+**Open a position:** buy fill → new/updated row in positions + `PnLUpdate` + `order_executed`.
+
+**Close a position:** sell fill that brings qty ≈ 0 → row removed from positions + `PnLUpdate` + `order_executed`.
+
+---
+
+## 5. Paper portfolio PnL across time windows (PIP)
+
+Use the **paper portfolio** (cash + positions) and mind-map **`PnLUpdate`** cards as your PIP — the paper investment picture — and read it at different time expenditures:
+
+| Window | What to do | What “good” looks like |
+|---|---|---|
+| **Immediate (~seconds)** | **Test buy BTC/USDT ($250)** | Cash down ~$250; BTC/USDT appears in positions; mind-map `PnLUpdate` for that intent |
+| **Single tick (~1–2 min)** | **Run one tick now** for each symbol in the profile | New run per symbol; hold *or* buy/sell with policy + fill cards |
+| **Scheduler cadence (~15 min)** | Leave **Start bot** on; wait one interval (or set `TICK_INTERVAL_MINUTES` lower in `.env` for demos) | Fresh runs without clicking; portfolio drifts only on fills |
+| **Session (hours)** | Keep the bot running through several ticks | Order intents accumulate; positions open and close as signals flip; audit trail of `order_executed` |
+| **Multi-day** | Leave paper mode on overnight (paper ticks while the market is closed) | Compare cash/positions day over day; optional: switch equity preset via the wizard and repeat |
+
+Optional equity demo (still paper, still no keys): wizard → Mock market data + Mock broker → Validate → activate **Equities · Conservative** → Paper + **Start bot**. Then watch SPLG / SCHD / XLF runs the same way.
+
+---
+
+## 6. Safety checks while you watch
+
+1. Turn **Kill on** from the dashboard → **Run one tick now** → policy card should fail on the kill switch; no new fill.
+2. **Kill off**, then **Start bot** again only if you want autonomous ticks to resume.
+3. **Stop bot** on the wizard disarms the scheduler; it does not cancel working live orders (irrelevant in paper).
+
+---
+
+## Cheat sheet
+
+| Goal | Action |
+|---|---|
+| Default paper account | Register after `docker:up` |
+| Arm scheduler | Wizard → Go live → Paper → **Start bot** |
+| One immediate decision | Mind map → **Run one tick now** |
+| One immediate fill | Dashboard → **Test buy BTC/USDT ($250)** |
+| See the “alert” | Mind map → `PnLUpdate` card |
+| See the log | `AuditEvent` `order_executed` / order intent `executed` |
+| Shorter demo ticks | `TICK_INTERVAL_MINUTES=1` in `.env`, recreate worker |
+
+When you are ready for real quotes and a broker paper API, follow the README [sandbox path](../README.md#4-sandbox-when-you-have-webull-keys) (Webull sandbox keys + Alpaca/Tiingo). Stay on **paper** or move to **shadow** before any live mode.
+
+Project demo screenshots (when available) live under the Project store `media/` paths referenced from the Project copy of this guide (`paper-trade-open.png`, `paper-trade-realtime.png`, `paper-trade-alerts.png`, `paper-trade-close-open.png`, `paper-trade-pip-windows.png`).
