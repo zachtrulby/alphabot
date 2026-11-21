@@ -17,12 +17,12 @@ import {
   WARMUP_SAMPLES,
 } from "@/lib/gamified-agents";
 
-type MetricBoard = "hitRate" | "profit";
+type MetricBoard = "hitRate" | "profit" | "score";
 
 export function ArenaClient() {
   const [mode, setMode] = useState<MetricMode>("paper");
   const [window, setWindow] = useState<UiMetricWindow>("30d");
-  const [board, setBoard] = useState<MetricBoard>("hitRate");
+  const [board, setBoard] = useState<MetricBoard>("score");
   const [rows, setRows] = useState<ArenaRow[]>([]);
   const [botRunning, setBotRunning] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -70,9 +70,14 @@ export function ArenaClient() {
       if (board === "hitRate") {
         return b.hitRate - a.hitRate || b.profitVolumeUsd - a.profitVolumeUsd;
       }
-      return b.profitVolumeUsd - a.profitVolumeUsd || b.hitRate - a.hitRate;
+      if (board === "profit") {
+        return b.profitVolumeUsd - a.profitVolumeUsd || b.hitRate - a.hitRate;
+      }
+      // Composite score (architecture §5.3) — default board from API order, client re-sort.
+      return b.score - a.score || b.profitUsd - a.profitUsd;
     };
-    return [...eligible.sort(cmp), ...rest];
+    const ranked = [...eligible].sort(cmp).map((r, i) => ({ ...r, rank: i + 1 }));
+    return [...ranked, ...rest];
   }, [rows, board]);
 
   const podium = sorted.filter((r) => r.eligibility === "ok").slice(0, 3);
@@ -146,6 +151,13 @@ export function ArenaClient() {
           >
             Highest profit volume
           </button>
+          <button
+            type="button"
+            className={board === "score" ? "is-on" : ""}
+            onClick={() => setBoard("score")}
+          >
+            Composite score
+          </button>
         </div>
         <div className="ar-window">
           {uiMetricWindows.map((w) => (
@@ -182,7 +194,9 @@ export function ArenaClient() {
                 {r.isActive ? <span className="ag-pill">Running</span> : null}
               </div>
               <div className="muted" style={{ fontSize: "0.85rem" }}>
-                {formatHitRate(r.hitRate)} · {formatUsd(r.profitVolumeUsd)} vol
+                {board === "score"
+                  ? `score ${r.score.toFixed(1)} · ${formatHitRate(r.hitRate)}`
+                  : `${formatHitRate(r.hitRate)} · ${formatUsd(r.profitVolumeUsd)} vol`}
               </div>
             </Link>
           ))}
@@ -205,8 +219,12 @@ export function ArenaClient() {
                       <span className="ag-pill ag-pill--warm">Warming up</span>
                     ) : null}
                   </span>
-                  <span className="ar-metric">{formatHitRate(r.hitRate)} <span className="muted">(n={r.decisionCount})</span></span>
-                  <span className="ar-metric">{formatUsd(r.profitUsd)}</span>
+                  <span className="ar-metric">
+                    {formatHitRate(r.hitRate)} <span className="muted">(n={r.decisionCount})</span>
+                  </span>
+                  <span className="ar-metric">
+                    {board === "score" ? r.score.toFixed(1) : formatUsd(r.profitUsd)}
+                  </span>
                   <span className="ar-actions muted">Watch</span>
                 </Link>
               </li>
