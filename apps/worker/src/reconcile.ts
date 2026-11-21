@@ -199,7 +199,16 @@ async function tripLossLimit(
   await prisma.auditEvent.create({
     data: { userId: ws.userId, action: "loss_limit_tripped", metaJson: json({ pnl, limit, mode: ws.botMode as BotMode }) },
   });
-  const chain = await CardChain.start(prisma, { workspaceId: ws.id, botInstanceId: null, symbol: null, meta: { engine: "reconciler" } });
+  const { resolveActiveAgent } = await import("./lib/agent-metrics.js");
+  const agentRef = await resolveActiveAgent(prisma, ws.id);
+  const chain = await CardChain.start(prisma, {
+    workspaceId: ws.id,
+    botInstanceId: null,
+    symbol: null,
+    agentId: agentRef?.agentId,
+    agentVersionId: agentRef?.agentVersionId,
+    meta: { engine: "reconciler" },
+  });
   await chain.add(
     "ErrorOrReject",
     "Loss limit reached: bot stopped",

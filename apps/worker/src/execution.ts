@@ -59,9 +59,18 @@ export async function processExecution(prisma: PrismaClient, job: ExecutionJob) 
   const ws = await prisma.workspace.findUnique({ where: { id: intent.workspaceId } });
   if (!ws) return { skipped: "no_workspace" };
   const user = await prisma.user.findUnique({ where: { id: ws.userId } });
+  const { resolveActiveAgent } = await import("./lib/agent-metrics.js");
+  const agentRef = await resolveActiveAgent(prisma, ws.id);
   const chain =
     (intent.botRunId ? await CardChain.resume(prisma, intent.botRunId) : null) ??
-    (await CardChain.start(prisma, { workspaceId: ws.id, botInstanceId: null, symbol: intent.symbol, meta: { engine: "manual-intent" } }));
+    (await CardChain.start(prisma, {
+      workspaceId: ws.id,
+      botInstanceId: null,
+      symbol: intent.symbol,
+      agentId: agentRef?.agentId,
+      agentVersionId: agentRef?.agentVersionId,
+      meta: { engine: "manual-intent" },
+    }));
   if (!intent.botRunId) await prisma.orderIntent.update({ where: { id: intent.id }, data: { botRunId: chain.runId } });
 
   const prior = attempt > 1 ? await prisma.brokerOrder.findMany({ where: { orderIntentId: intent.id } }) : [];

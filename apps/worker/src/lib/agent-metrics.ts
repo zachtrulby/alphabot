@@ -112,7 +112,63 @@ function windowStart(window: MetricWindow, budgetStartedAt: Date | null, now = n
   return null;
 }
 
-/** Rebuild agent-level snapshots for one mode from the ledger. */
+async function upsertSnapshot(
+  prisma: PrismaClient,
+  input: {
+    agentId: string;
+    agentVersionId: string | null;
+    scopeKey: string;
+    metricMode: MetricMode;
+    window: (typeof WINDOWS)[number];
+    summary: ReturnType<typeof summarizeOutcomes>;
+    unit: string;
+    watermark: Date | null;
+    now: Date;
+  },
+) {
+  await prisma.agentMetricSnapshot.upsert({
+    where: {
+      agentId_metricMode_window_scopeKey: {
+        agentId: input.agentId,
+        metricMode: input.metricMode,
+        window: input.window,
+        scopeKey: input.scopeKey,
+      },
+    },
+    create: {
+      agentId: input.agentId,
+      agentVersionId: input.agentVersionId,
+      scopeKey: input.scopeKey,
+      metricMode: input.metricMode,
+      window: input.window,
+      hitRate: input.summary.hitRate,
+      profitUsd: input.summary.profitUsd,
+      profitVolumeUsd: input.summary.profitVolumeUsd,
+      tradeCount: input.summary.tradeCount,
+      decisionCount: input.summary.decisionCount,
+      score: input.summary.score,
+      scoreFormulaVersion: SCORE_FORMULA_VERSION,
+      unit: input.unit,
+      sourceWatermark: input.watermark,
+      computedAt: input.now,
+    },
+    update: {
+      agentVersionId: input.agentVersionId,
+      hitRate: input.summary.hitRate,
+      profitUsd: input.summary.profitUsd,
+      profitVolumeUsd: input.summary.profitVolumeUsd,
+      tradeCount: input.summary.tradeCount,
+      decisionCount: input.summary.decisionCount,
+      score: input.summary.score,
+      scoreFormulaVersion: SCORE_FORMULA_VERSION,
+      unit: input.unit,
+      sourceWatermark: input.watermark,
+      computedAt: input.now,
+    },
+  });
+}
+
+/** Rebuild agent-level + version-scoped snapshots for one mode from the ledger. */
 export async function refreshModeSnapshots(
   prisma: PrismaClient,
   input: { workspaceId: string; agentId: string; metricMode: MetricMode },
@@ -134,45 +190,40 @@ export async function refreshModeSnapshots(
     });
     const summary = summarizeOutcomes(outcomes.map((o) => ({ hit: o.hit, pnlUsd: Number(o.pnlUsd) })));
     const watermark = outcomes.at(-1)?.resolvedAt ?? null;
-    await prisma.agentMetricSnapshot.upsert({
-      where: {
-        agentId_metricMode_window_scopeKey: {
-          agentId: input.agentId,
-          metricMode: input.metricMode,
-          window,
-          scopeKey: "",
-        },
-      },
-      create: {
+    await upsertSnapshot(prisma, {
+      agentId: input.agentId,
+      agentVersionId: null,
+      scopeKey: "",
+      metricMode: input.metricMode,
+      window,
+      summary,
+      unit,
+      watermark,
+      now,
+    });
+
+    const byVersion = new Map<string, typeof outcomes>();
+    for (const o of outcomes) {
+      const list = byVersion.get(o.agentVersionId) ?? [];
+      list.push(o);
+      byVersion.set(o.agentVersionId, list);
+    }
+    for (const [versionId, versionOutcomes] of byVersion) {
+      const versionSummary = summarizeOutcomes(
+        versionOutcomes.map((o) => ({ hit: o.hit, pnlUsd: Number(o.pnlUsd) })),
+      );
+      await upsertSnapshot(prisma, {
         agentId: input.agentId,
-        agentVersionId: null,
-        scopeKey: "",
+        agentVersionId: versionId,
+        scopeKey: versionId,
         metricMode: input.metricMode,
         window,
-        hitRate: summary.hitRate,
-        profitUsd: summary.profitUsd,
-        profitVolumeUsd: summary.profitVolumeUsd,
-        tradeCount: summary.tradeCount,
-        decisionCount: summary.decisionCount,
-        score: summary.score,
-        scoreFormulaVersion: SCORE_FORMULA_VERSION,
+        summary: versionSummary,
         unit,
-        sourceWatermark: watermark,
-        computedAt: now,
-      },
-      update: {
-        hitRate: summary.hitRate,
-        profitUsd: summary.profitUsd,
-        profitVolumeUsd: summary.profitVolumeUsd,
-        tradeCount: summary.tradeCount,
-        decisionCount: summary.decisionCount,
-        score: summary.score,
-        scoreFormulaVersion: SCORE_FORMULA_VERSION,
-        unit,
-        sourceWatermark: watermark,
-        computedAt: now,
-      },
-    });
+        watermark: versionOutcomes.at(-1)?.resolvedAt ?? null,
+        now,
+      });
+    }
   }
 }
 

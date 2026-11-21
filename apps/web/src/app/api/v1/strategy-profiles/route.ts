@@ -4,6 +4,7 @@ import { z } from "zod";
 import { strategyProfileSchema } from "@alphabot/core-domain";
 import { prisma } from "@/lib/prisma";
 import { getWorkspaceForUser } from "@/lib/workspace";
+import { ensureAgentForProfile } from "@/lib/agents";
 
 const postSchema = z.object({
   name: z.string().min(1),
@@ -24,6 +25,7 @@ export async function GET() {
       name: r.name,
       isActive: r.isActive,
       config: r.configJson,
+      agentId: r.agentId,
     })),
   });
 }
@@ -43,5 +45,7 @@ export async function POST(req: Request) {
       isActive: false,
     },
   });
-  return NextResponse.json({ id: row.id });
+  // Dual-write Agent + AgentVersion so StrategyProfile is never a parallel-only UX.
+  const agent = await ensureAgentForProfile(ws.id, row.id);
+  return NextResponse.json({ id: row.id, agentId: agent?.id ?? null }, { status: 201 });
 }

@@ -23,12 +23,23 @@ export async function processSignalTick(prisma: PrismaClient, executionQueue: Qu
   const ws = await prisma.workspace.findUnique({ where: { id: input.workspaceId } });
   if (!ws) return { skipped: "no_workspace" };
   const user = await prisma.user.findUnique({ where: { id: ws.userId } });
-  const botInstanceId = await ensureBotInstance(prisma, ws.id, input.botInstanceId ?? null);
   const mode = ws.botMode as BotMode;
   const profileRow = await prisma.strategyProfile.findFirst({ where: { workspaceId: ws.id, isActive: true } });
 
+  const { resolveActiveAgent } = await import("./lib/agent-metrics.js");
+  const agentRef = profileRow
+    ? await resolveActiveAgent(prisma, ws.id)
+    : null;
+  const botInstanceId = await ensureBotInstance(prisma, ws.id, input.botInstanceId ?? null, agentRef);
+
   if (!profileRow) {
-    const chain = await CardChain.start(prisma, { workspaceId: ws.id, botInstanceId, symbol: null });
+    const chain = await CardChain.start(prisma, {
+      workspaceId: ws.id,
+      botInstanceId,
+      symbol: null,
+      agentId: agentRef?.agentId,
+      agentVersionId: agentRef?.agentVersionId,
+    });
     await chain.add("ErrorOrReject", "No active strategy", "Pick and activate a strategy profile so the bot knows what to trade.", json({}));
     await chain.finish("rejected");
     return { skipped: "no_profile" };
@@ -57,6 +68,8 @@ export async function processSignalTick(prisma: PrismaClient, executionQueue: Qu
         killSwitch: user?.killSwitch ?? false,
         botInstanceId,
         profile,
+        agentId: agentRef?.agentId ?? null,
+        agentVersionId: agentRef?.agentVersionId ?? null,
         symbol,
         md,
         active,
@@ -77,6 +90,8 @@ async function tickSymbol(
     killSwitch: boolean;
     botInstanceId: string;
     profile: StrategyProfile;
+    agentId: string | null;
+    agentVersionId: string | null;
     symbol: string;
     md: MarketDataPort | null;
     active: Awaited<ReturnType<typeof getActiveBroker>>;
@@ -91,7 +106,16 @@ async function tickSymbol(
     workspaceId: ws.id,
     botInstanceId: c.botInstanceId,
     symbol,
-    meta: { engine: "signal-tick-v2", mode, profile: profile.name, schemaVersion: 2 },
+    agentId: c.agentId,
+    agentVersionId: c.agentVersionId,
+    meta: {
+      engine: "signal-tick-v2",
+      mode,
+      profile: profile.name,
+      schemaVersion: 2,
+      ...(c.agentId ? { agentId: c.agentId } : {}),
+      ...(c.agentVersionId ? { agentVersionId: c.agentVersionId } : {}),
+    },
   });
   const stop = async (title: string, detail: string, payload: unknown = {}) => {
     await chain.add("ErrorOrReject", title, detail, json(payload));
@@ -239,11 +263,41 @@ async function tickSymbol(
   return { symbol, action: sig.action, intentId: intent.id };
 }
 
-async function ensureBotInstance(prisma: PrismaClient, workspaceId: string, botInstanceId: string | null): Promise<string> {
-  if (botInstanceId) return botInstanceId;
+async function ensureBotInstance(
+  prisma: PrismaClient,
+  workspaceId: string,
+  botInstanceId: string | null,
+  agentRef: { agentId: string; agentVersionId: string } | null,
+): Promise<string> {
+  let strategyProfileId: string | undefined;
+  if (agentRef) {
+    const profile = await prisma.strategyProfile.findFirst({
+      where: { workspaceId, agentId: agentRef.agentId },
+      select: { id: true },
+    });
+    strategyProfileId = profile?.id;
+  }
+  const bind = agentRef
+    ? {
+        agentVersionId: agentRef.agentVersionId,
+        ...(strategyProfileId ? { strategyProfileId } : {}),
+      }
+    : null;
+
+  if (botInstanceId) {
+    if (bind) await prisma.botInstance.update({ where: { id: botInstanceId }, data: bind });
+    return botInstanceId;
+  }
   const existing = await prisma.botInstance.findFirst({ where: { workspaceId }, orderBy: { createdAt: "asc" } });
-  if (existing) return existing.id;
-  return (await prisma.botInstance.create({ data: { workspaceId, status: "stopped" } })).id;
+  if (existing) {
+    if (bind) await prisma.botInstance.update({ where: { id: existing.id }, data: bind });
+    return existing.id;
+  }
+  return (
+    await prisma.botInstance.create({
+      data: { workspaceId, status: "stopped", ...(bind ?? {}) },
+    })
+  ).id;
 }
 
 type PaperPos = { symbol: string; qty: number; avgPx: number };

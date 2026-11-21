@@ -35,11 +35,27 @@ export function slugifyAgentName(name: string): string {
   return base.length > 0 ? base : "agent";
 }
 
+/**
+ * V2-exclusive: absent flag defaults ON. Explicit `enabled: false` still disables.
+ * Call `ensureGamifiedAgentsFlag` on register / first agents list to materialize the row.
+ */
 export async function isGamifiedAgentsEnabled(workspaceId: string): Promise<boolean> {
   const flag = await prisma.featureFlag.findUnique({
     where: { workspaceId_key: { workspaceId, key: GAMIFIED_AGENTS_FLAG } },
   });
-  return Boolean(flag?.enabled);
+  if (!flag) return true;
+  return flag.enabled;
+}
+
+export async function ensureGamifiedAgentsFlag(
+  workspaceId: string,
+  tx: Prisma.TransactionClient | PrismaClient = prisma,
+): Promise<void> {
+  await tx.featureFlag.upsert({
+    where: { workspaceId_key: { workspaceId, key: GAMIFIED_AGENTS_FLAG } },
+    create: { workspaceId, key: GAMIFIED_AGENTS_FLAG, enabled: true },
+    update: {},
+  });
 }
 
 export async function ensureUniqueAgentSlug(
@@ -67,6 +83,7 @@ export async function ensureUniqueAgentSlug(
 type Tx = Prisma.TransactionClient | PrismaClient;
 
 export async function lazyBackfillAgentsFromProfiles(workspaceId: string, tx: Tx = prisma) {
+  await ensureGamifiedAgentsFlag(workspaceId, tx);
   const profiles = await tx.strategyProfile.findMany({
     where: { workspaceId, agentId: null },
     orderBy: { createdAt: "asc" },
@@ -416,6 +433,59 @@ function windowStart(window: MetricWindow, workspace: Workspace, now = new Date(
   }
 }
 
+async function upsertMetricSnapshot(input: {
+  agentId: string;
+  agentVersionId: string | null;
+  scopeKey: string;
+  metricMode: MetricMode;
+  window: MetricWindow;
+  summary: ReturnType<typeof summarizeOutcomes>;
+  unit: string;
+  watermark: Date | null;
+  now: Date;
+}) {
+  return prisma.agentMetricSnapshot.upsert({
+    where: {
+      agentId_metricMode_window_scopeKey: {
+        agentId: input.agentId,
+        metricMode: input.metricMode,
+        window: input.window,
+        scopeKey: input.scopeKey,
+      },
+    },
+    create: {
+      agentId: input.agentId,
+      agentVersionId: input.agentVersionId,
+      scopeKey: input.scopeKey,
+      metricMode: input.metricMode,
+      window: input.window,
+      hitRate: input.summary.hitRate,
+      profitUsd: input.summary.profitUsd,
+      profitVolumeUsd: input.summary.profitVolumeUsd,
+      tradeCount: input.summary.tradeCount,
+      decisionCount: input.summary.decisionCount,
+      score: input.summary.score,
+      scoreFormulaVersion: SCORE_FORMULA_VERSION,
+      unit: input.unit,
+      sourceWatermark: input.watermark,
+      computedAt: input.now,
+    },
+    update: {
+      agentVersionId: input.agentVersionId,
+      hitRate: input.summary.hitRate,
+      profitUsd: input.summary.profitUsd,
+      profitVolumeUsd: input.summary.profitVolumeUsd,
+      tradeCount: input.summary.tradeCount,
+      decisionCount: input.summary.decisionCount,
+      score: input.summary.score,
+      scoreFormulaVersion: SCORE_FORMULA_VERSION,
+      unit: input.unit,
+      sourceWatermark: input.watermark,
+      computedAt: input.now,
+    },
+  });
+}
+
 export async function recomputeAgentMetrics(input: {
   workspaceId: string;
   agentId: string;
@@ -447,46 +517,48 @@ export async function recomputeAgentMetrics(input: {
       const watermark = outcomes.length > 0 ? outcomes[outcomes.length - 1]!.resolvedAt : null;
       const unit = mode === "backtest" ? "simulated" : "usd";
 
-      const row = await prisma.agentMetricSnapshot.upsert({
-        where: {
-          agentId_metricMode_window_scopeKey: {
-            agentId: input.agentId,
-            metricMode: mode,
-            window,
-            scopeKey: "",
-          },
-        },
-        create: {
+      // Agent-level rollup (scopeKey "").
+      results.push(
+        await upsertMetricSnapshot({
           agentId: input.agentId,
           agentVersionId: null,
           scopeKey: "",
           metricMode: mode,
           window,
-          hitRate: summary.hitRate,
-          profitUsd: summary.profitUsd,
-          profitVolumeUsd: summary.profitVolumeUsd,
-          tradeCount: summary.tradeCount,
-          decisionCount: summary.decisionCount,
-          score: summary.score,
-          scoreFormulaVersion: SCORE_FORMULA_VERSION,
+          summary,
           unit,
-          sourceWatermark: watermark,
-          computedAt: now,
-        },
-        update: {
-          hitRate: summary.hitRate,
-          profitUsd: summary.profitUsd,
-          profitVolumeUsd: summary.profitVolumeUsd,
-          tradeCount: summary.tradeCount,
-          decisionCount: summary.decisionCount,
-          score: summary.score,
-          scoreFormulaVersion: SCORE_FORMULA_VERSION,
-          unit,
-          sourceWatermark: watermark,
-          computedAt: now,
-        },
-      });
-      results.push(row);
+          watermark,
+          now,
+        }),
+      );
+
+      // Version-scoped projections (architecture §3.1 uniqueness).
+      const byVersion = new Map<string, typeof outcomes>();
+      for (const o of outcomes) {
+        const list = byVersion.get(o.agentVersionId) ?? [];
+        list.push(o);
+        byVersion.set(o.agentVersionId, list);
+      }
+      for (const [versionId, versionOutcomes] of byVersion) {
+        const versionSummary = summarizeOutcomes(
+          versionOutcomes.map((o) => ({ hit: o.hit, pnlUsd: Number(o.pnlUsd) })),
+        );
+        const versionWatermark =
+          versionOutcomes.length > 0 ? versionOutcomes[versionOutcomes.length - 1]!.resolvedAt : null;
+        results.push(
+          await upsertMetricSnapshot({
+            agentId: input.agentId,
+            agentVersionId: versionId,
+            scopeKey: versionId,
+            metricMode: mode,
+            window,
+            summary: versionSummary,
+            unit,
+            watermark: versionWatermark,
+            now,
+          }),
+        );
+      }
     }
   }
   return results;

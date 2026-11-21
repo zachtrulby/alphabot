@@ -29,10 +29,13 @@ export async function GET(req: Request, ctx: Ctx) {
   }
 
   const window = parsed.data.window ?? metricWindowSchema.parse("30d");
+  const versionId = url.searchParams.get("versionId");
+  // Default: agent-level rollup (scopeKey ""). Optional versionId → version-scoped snapshot.
   const snapshots = await prisma.agentMetricSnapshot.findMany({
     where: {
       agentId: id,
-      scopeKey: "",
+      scopeKey: versionId ?? "",
+      ...(versionId ? { agentVersionId: versionId } : {}),
       metricMode: parsed.data.mode,
       window,
     },
@@ -42,6 +45,7 @@ export async function GET(req: Request, ctx: Ctx) {
     agentId: id,
     mode: parsed.data.mode,
     window,
+    versionId: versionId ?? null,
     metrics: snapshots.map(serializeSnapshot),
   });
 }

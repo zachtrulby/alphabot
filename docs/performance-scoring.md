@@ -31,6 +31,15 @@ Mode isolation is enforced with `assertMetricModeForBotMode` — paper never wri
 
 - Ledger: `AgentTradeOutcome` (`idempotencyKey`)
 - Projections: `AgentMetricSnapshot` per `(agentId, metricMode, window, scopeKey)`
+  - `scopeKey: ""` → agent-level rollup
+  - `scopeKey: <agentVersionId>` → version-scoped rollup (recompute / dual-write refresh)
 - Shadow: `ShadowOpenLot` until next quote resolve
+- Mind-map attribution: `BotRun.agentId` / `BotRun.agentVersionId` (+ mirrored in `metaJson`); list/filter via `GET /api/v1/mind-map/runs?agentId=`
 
-Pure helpers: `@alphabot/core-domain` (`summarizeOutcomes`, `computeAgentScore`) and `@alphabot/quant` (`scoreBacktestMetrics`, `shadowMarkPnl`, `realizedPnlForLongClose`).
+Pure helpers: `@alphabot/core-domain` (`summarizeOutcomes`, `computeAgentScore`, `botRunAttributionSchema`) and `@alphabot/quant` (`scoreBacktestMetrics`, `shadowMarkPnl`, `realizedPnlForLongClose`).
+
+## Runtime binding
+
+- `BotInstance.agentVersionId` set on Agent version activate (and kept in sync on signal ticks)
+- `StrategyProfile` create dual-writes `Agent` + `AgentVersion` (lazy backfill remains for legacy rows)
+- `gamified_agents` feature flag: **absent defaults ON** (V2-exclusive); explicit `enabled: false` still disables routes
