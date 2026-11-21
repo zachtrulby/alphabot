@@ -40,6 +40,8 @@ This is software for your own account. It is not investment advice, and it is no
 
 ## Getting started
 
+For a paper-only walkthrough (start the bot, watch fills, mind-map alerts, and portfolio windows), see **[docs/quick-start-paper-trading.md](docs/quick-start-paper-trading.md)**.
+
 You need Docker. The stack is Postgres, Redis, the web app, the worker, and a Python broker sidecar.
 
 ```bash
@@ -256,6 +258,7 @@ No order-book heatmap and no sub-second tape. Free IEX quotes and a 15-minute de
 | `packages/quant` | Limit pricing, fill estimate, sizing, Monte Carlo. |
 | `packages/venues` | Broker and market-data ports, mock implementations, sidecar client. |
 | `services/broker-sidecar` | Python service that wraps the Webull SDK. Reached only over the internal Docker network. |
+| `docs/quick-start-paper-trading.md` | Default paper-mode quick start: open bot, watch fills, alerts/logs, portfolio time windows. |
 | `docs/WEBULL_PLAN.md` | Design notes, policy rules, and the rollout stages behind the wizard. |
 
 ## Development
