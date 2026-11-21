@@ -2,6 +2,7 @@ import { auth } from "@/auth";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getWorkspaceForUser } from "@/lib/workspace";
+import { ensureAgentForProfile } from "@/lib/agents";
 
 export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const session = await auth();
@@ -23,5 +24,39 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
       data: { isActive: true },
     }),
   ]);
-  return NextResponse.json({ ok: true, activeId: id });
+
+  // Compatibility: lazy-backfill Agent / AgentVersion and bind the bot instance.
+  const agent = await ensureAgentForProfile(ws.id, target.id);
+  if (agent) {
+    const version =
+      (agent.activeVersionId
+        ? await prisma.agentVersion.findUnique({ where: { id: agent.activeVersionId } })
+        : null) ??
+      (await prisma.agentVersion.findFirst({
+        where: { agentId: agent.id },
+        orderBy: { version: "desc" },
+      }));
+    if (version) {
+      await prisma.agent.update({
+        where: { id: agent.id },
+        data: { activeVersionId: version.id },
+      });
+      const bot = await prisma.botInstance.findFirst({
+        where: { workspaceId: ws.id },
+        orderBy: { createdAt: "asc" },
+      });
+      if (bot) {
+        await prisma.botInstance.update({
+          where: { id: bot.id },
+          data: { strategyProfileId: target.id, agentVersionId: version.id },
+        });
+      }
+    }
+  }
+
+  return NextResponse.json({
+    ok: true,
+    activeId: id,
+    agentId: agent?.id ?? null,
+  });
 }
