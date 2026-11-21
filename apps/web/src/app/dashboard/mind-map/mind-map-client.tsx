@@ -2,6 +2,16 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "@/lib/api-client";
+import {
+  type ArenaRow,
+  type MetricMode,
+  workspaceLane,
+} from "@/lib/gamified-agents";
+import { AgentChip } from "../gamified/agent-chip";
+import { AgentEditorSheet } from "../gamified/agent-editor-sheet";
+import { ArenaSnapshot } from "../gamified/arena-snapshot";
+import type { StrategyProfile } from "@alphabot/core-domain";
 import { CardView, fillNotionalUsd, type CardRow } from "./card-view";
 
 type RunRow = {
@@ -69,6 +79,16 @@ export function MindMapClient() {
   const [enteringIds, setEnteringIds] = useState<Set<string>>(new Set());
   const seenFills = useRef<Set<string>>(new Set());
   const primedRun = useRef<string | null>(null);
+  const [activeAgent, setActiveAgent] = useState<{
+    id: string;
+    displayName: string;
+    config: StrategyProfile;
+    activeVersionId: string;
+    isActive: boolean;
+  } | null>(null);
+  const [arenaMode, setArenaMode] = useState<MetricMode>("paper");
+  const [arenaRow, setArenaRow] = useState<ArenaRow | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   const loadRuns = useCallback(async () => {
     const res = await fetch("/api/v1/mind-map/runs");
@@ -122,6 +142,52 @@ export function MindMapClient() {
   useEffect(() => {
     void loadRuns();
   }, [loadRuns]);
+
+  const loadGamified = useCallback(async () => {
+    const [agents, ws] = await Promise.all([
+      api<{
+        agents: {
+          id: string;
+          displayName: string;
+          isActive: boolean;
+          activeVersion: { id: string; config: StrategyProfile } | null;
+        }[];
+      }>("/api/v1/agents"),
+      api<{ botMode: string }>("/api/v1/workspace"),
+    ]);
+    const lane = ws.ok ? workspaceLane(ws.body.botMode) : "paper";
+    setArenaMode(lane);
+    if (!agents.ok) {
+      setActiveAgent(null);
+      setArenaRow(null);
+      return;
+    }
+    const active = (agents.body.agents ?? []).find((a) => a.isActive) ?? null;
+    const cfg = active?.activeVersion?.config;
+    setActiveAgent(
+      active && cfg && active.activeVersion
+        ? {
+            id: active.id,
+            displayName: active.displayName,
+            config: cfg,
+            activeVersionId: active.activeVersion.id,
+            isActive: true,
+          }
+        : null,
+    );
+    if (active) {
+      const lb = await api<{ rows: ArenaRow[] }>(`/api/v1/leaderboard?mode=${lane}&window=30d`);
+      if (lb.ok) {
+        setArenaRow((lb.body.rows ?? []).find((r) => r.agentId === active.id) ?? null);
+      }
+    } else {
+      setArenaRow(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadGamified();
+  }, [loadGamified]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -232,9 +298,17 @@ export function MindMapClient() {
               Strategy mind map
             </h1>
           </div>
-          <Link className="btn btn-ghost" href="/dashboard">
-            ← Dashboard
-          </Link>
+          <div className="row" style={{ gap: "0.5rem" }}>
+            <Link className="btn btn-ghost" href="/dashboard/agents">
+              Agents
+            </Link>
+            <Link className="btn btn-ghost" href="/dashboard/arena">
+              Arena
+            </Link>
+            <Link className="btn btn-ghost" href="/dashboard">
+              ← Dashboard
+            </Link>
+          </div>
         </div>
 
         <p className="muted" style={{ marginTop: 0, maxWidth: "42rem" }}>
@@ -242,20 +316,20 @@ export function MindMapClient() {
           objectively against your model, and feed outcomes back so the bot can improve.
         </p>
 
-        <div className="row" style={{ gap: "0.5rem", marginBottom: "1rem" }}>
-          <button
-            className="btn"
-            type="button"
-            onClick={() => void triggerTick()}
-            style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}
-          >
-            Run strategy tick
-          </button>
+        <div className="row" style={{ justifyContent: "space-between", alignItems: "stretch", gap: "0.75rem", marginBottom: "0.35rem" }}>
+          <div style={{ flex: 1, minWidth: 200 }}>
+            <AgentChip
+              name={activeAgent?.displayName ?? null}
+              isActive={Boolean(activeAgent)}
+              onEdit={() => setSheetOpen(true)}
+            />
+          </div>
           <button
             className="btn btn-ghost"
             type="button"
             onClick={() => setLive((v) => !v)}
             style={{
+              alignSelf: "center",
               borderColor: live ? "color-mix(in srgb, var(--ok) 50%, var(--border))" : undefined,
             }}
           >
@@ -267,6 +341,17 @@ export function MindMapClient() {
             ) : (
               "Live paused"
             )}
+          </button>
+        </div>
+
+        <div className="row" style={{ gap: "0.5rem", marginBottom: "1rem" }}>
+          <button
+            className="btn"
+            type="button"
+            onClick={() => void triggerTick()}
+            style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}
+          >
+            Run strategy tick
           </button>
         </div>
 
@@ -316,6 +401,13 @@ export function MindMapClient() {
             </div>
           </div>
         </section>
+
+        <ArenaSnapshot
+          mode={arenaMode}
+          row={arenaRow}
+          cold={!arenaRow || arenaRow.rank == null}
+          onQueueTick={() => void triggerTick()}
+        />
 
         <div className="mm-layout">
           <section className="card" style={{ padding: "0.85rem" }}>
@@ -445,6 +537,23 @@ export function MindMapClient() {
           </section>
         </div>
       </div>
+
+      <AgentEditorSheet
+        open={sheetOpen}
+        initial={
+          activeAgent
+            ? {
+                id: activeAgent.id,
+                displayName: activeAgent.displayName,
+                config: activeAgent.config,
+                activeVersionId: activeAgent.activeVersionId,
+                isActive: activeAgent.isActive,
+              }
+            : null
+        }
+        onClose={() => setSheetOpen(false)}
+        onSaved={() => void loadGamified()}
+      />
     </main>
   );
 }
