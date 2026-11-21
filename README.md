@@ -256,11 +256,12 @@ No order-book heatmap and no sub-second tape. Free IEX quotes and a 15-minute de
 |---|---|
 | `apps/web` | Next.js app: dashboard, wizard, mind map, HTTP API. |
 | `apps/worker` | Signal, execution, reconcile, and the scheduler. `src/cli/live-beta.ts` is the operator gate. |
-| `packages/core-domain` | Policy, risk profile, strategy presets, market clock. |
+| `packages/core-domain` | Policy, risk profile, strategy presets, market clock, gamified-agent metric contracts. |
 | `packages/quant` | Limit pricing, fill estimate, sizing, Monte Carlo. |
 | `packages/venues` | Broker and market-data ports, mock implementations, sidecar client. |
 | `services/broker-sidecar` | Python service that wraps the Webull SDK. Reached only over the internal Docker network. |
 | `docs/quick-start-paper-trading.md` | Default paper-mode quick start: open bot, watch fills, alerts/logs, portfolio time windows. |
+| `docs/gamified-agents-architecture.md` | Agent versions, mode-scoped hit-rate/profit, scoring, and leaderboard API contracts. |
 | `docs/WEBULL_PLAN.md` | Design notes, policy rules, and the rollout stages behind the wizard. |
 
 ## Development
