@@ -250,6 +250,12 @@ export function DashboardClient() {
           <button className="btn btn-ghost" type="button" onClick={() => void saveTradingBudget(true)}>
             Clear cap
           </button>
+          <Link className="btn btn-ghost" href="/dashboard/agents">
+            Agents →
+          </Link>
+          <Link className="btn btn-ghost" href="/dashboard/arena">
+            Arena →
+          </Link>
           <Link className="btn btn-ghost" href="/dashboard/mind-map">
             Strategy mind map →
           </Link>
