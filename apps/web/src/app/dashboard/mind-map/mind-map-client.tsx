@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
-import { CardView, type CardRow } from "./card-view";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CardView, fillNotionalUsd, type CardRow } from "./card-view";
 
 type RunRow = {
   id: string;
@@ -22,14 +22,53 @@ type EdgeRow = {
   weight: number | null;
 };
 
+type FillBurst = {
+  id: string;
+  label: string;
+  left: string;
+  top: string;
+};
+
+const PIPELINE = [
+  { key: "MarketSnapshot", label: "Market" },
+  { key: "FeatureVector", label: "Features" },
+  { key: "Signal", label: "Signal" },
+  { key: "PolicyDecision", label: "Policy" },
+  { key: "OrderIntent", label: "Order" },
+  { key: "VenueResponse", label: "Venue" },
+  { key: "PnLUpdate", label: "Fill" },
+] as const;
+
+function formatUsd(n: number) {
+  return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function stageState(types: Set<string>, key: string): "done" | "current" | "idle" {
+  if (!types.has(key)) {
+    const idx = PIPELINE.findIndex((s) => s.key === key);
+    const anyLater = PIPELINE.slice(idx + 1).some((s) => types.has(s.key));
+    return anyLater ? "done" : "idle";
+  }
+  const idx = PIPELINE.findIndex((s) => s.key === key);
+  const later = PIPELINE.slice(idx + 1).some((s) => types.has(s.key));
+  return later ? "done" : "current";
+}
+
 export function MindMapClient() {
   const [runs, setRuns] = useState<RunRow[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<{
     cards: CardRow[];
     edges: EdgeRow[];
+    status?: string;
+    symbol?: string | null;
   } | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [live, setLive] = useState(true);
+  const [bursts, setBursts] = useState<FillBurst[]>([]);
+  const [enteringIds, setEnteringIds] = useState<Set<string>>(new Set());
+  const seenFills = useRef<Set<string>>(new Set());
+  const primedRun = useRef<string | null>(null);
 
   const loadRuns = useCallback(async () => {
     const res = await fetch("/api/v1/mind-map/runs");
@@ -41,6 +80,45 @@ export function MindMapClient() {
     setRuns(j.runs ?? []);
   }, []);
 
+  const loadDetail = useCallback(async (runId: string, opts?: { quiet?: boolean }) => {
+    const res = await fetch(`/api/v1/mind-map/runs/${runId}`);
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (!opts?.quiet) setMsg(j.error ?? "Load failed");
+      return null;
+    }
+    const cards: CardRow[] = j.cards ?? [];
+    setDetail((prev) => {
+      if (prev && primedRun.current === runId) {
+        const prevIds = new Set(prev.cards.map((c) => c.id));
+        const fresh = cards.filter((c) => !prevIds.has(c.id)).map((c) => c.id);
+        if (fresh.length) {
+          queueMicrotask(() => {
+            setEnteringIds((s) => {
+              const n = new Set(s);
+              for (const id of fresh) n.add(id);
+              return n;
+            });
+            window.setTimeout(() => {
+              setEnteringIds((s) => {
+                const n = new Set(s);
+                for (const id of fresh) n.delete(id);
+                return n;
+              });
+            }, 500);
+          });
+        }
+      }
+      return {
+        cards,
+        edges: j.edges ?? [],
+        status: j.run?.status,
+        symbol: j.run?.symbol,
+      };
+    });
+    return cards;
+  }, []);
+
   useEffect(() => {
     void loadRuns();
   }, [loadRuns]);
@@ -48,119 +126,324 @@ export function MindMapClient() {
   useEffect(() => {
     if (!selectedId) {
       setDetail(null);
+      primedRun.current = null;
       return;
     }
+    primedRun.current = null;
+    seenFills.current = new Set();
     void (async () => {
-      const res = await fetch(`/api/v1/mind-map/runs/${selectedId}`);
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setMsg(j.error ?? "Load failed");
-        return;
+      const cards = await loadDetail(selectedId);
+      // Seed existing fills so only *new* fills after watch starts animate.
+      if (cards) {
+        for (const c of cards) {
+          if (c.cardType === "PnLUpdate") seenFills.current.add(c.id);
+        }
       }
-      setDetail({ cards: j.cards ?? [], edges: j.edges ?? [] });
+      primedRun.current = selectedId;
     })();
-  }, [selectedId]);
+  }, [selectedId, loadDetail]);
+
+  // Live poll: refresh runs + selected run so fills appear as the worker appends cards.
+  useEffect(() => {
+    if (!live) return;
+    const id = window.setInterval(() => {
+      void loadRuns();
+      if (selectedId) void loadDetail(selectedId, { quiet: true });
+    }, 2000);
+    return () => window.clearInterval(id);
+  }, [live, selectedId, loadRuns, loadDetail]);
+
+  // Animate +amount when a new PnLUpdate lands on the watched run.
+  useEffect(() => {
+    if (!detail || !selectedId || primedRun.current !== selectedId) return;
+    for (const card of detail.cards) {
+      if (card.cardType !== "PnLUpdate") continue;
+      if (seenFills.current.has(card.id)) continue;
+      seenFills.current.add(card.id);
+      const notional = fillNotionalUsd(card);
+      if (notional == null || notional <= 0) continue;
+      const burstId = `${card.id}-${Date.now()}`;
+      const left = `${12 + Math.random() * 56}%`;
+      const top = `${18 + Math.random() * 40}%`;
+      setBursts((b) => [...b, { id: burstId, label: `+$${formatUsd(notional)}`, left, top }]);
+      window.setTimeout(() => {
+        setBursts((b) => b.filter((x) => x.id !== burstId));
+      }, 1900);
+    }
+  }, [detail, selectedId]);
 
   async function triggerTick() {
     setMsg(null);
+    setLive(true);
     const res = await fetch("/api/v1/mind-map/tick", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
     });
     const j = await res.json().catch(() => ({}));
-    setMsg(res.ok ? `Queued job ${j.jobId}` : (j.error ?? "Queue failed"));
-    setTimeout(() => void loadRuns(), 1200);
+    setMsg(res.ok ? `Tick queued · job ${j.jobId}` : (j.error ?? "Queue failed"));
+    setTimeout(() => void loadRuns(), 800);
   }
 
-  const cardTitle = (id: string) => detail?.cards.find((c) => c.id === id)?.title ?? id.slice(0, 8);
+  const typeSet = useMemo(() => new Set(detail?.cards.map((c) => c.cardType) ?? []), [detail]);
+  const fillCards = useMemo(
+    () => detail?.cards.filter((c) => c.cardType === "PnLUpdate") ?? [],
+    [detail],
+  );
+  const sessionNotional = useMemo(
+    () =>
+      fillCards.reduce((sum, c) => {
+        const n = fillNotionalUsd(c);
+        return sum + (n ?? 0);
+      }, 0),
+    [fillCards],
+  );
 
   return (
-    <main style={{ maxWidth: 960, margin: "2rem auto", padding: "0 1.25rem" }}>
-      <div className="row" style={{ justifyContent: "space-between", marginBottom: "1rem" }}>
-        <h1 style={{ margin: 0 }}>Mind map (V2)</h1>
-        <Link className="btn btn-ghost" href="/dashboard">
-          ← Dashboard
-        </Link>
-      </div>
+    <main style={{ maxWidth: 1100, margin: "2rem auto", padding: "0 1.25rem", position: "relative" }}>
+      <div
+        aria-hidden
+        style={{
+          position: "absolute",
+          inset: "-2rem -1rem auto",
+          height: 220,
+          background:
+            "radial-gradient(ellipse 70% 80% at 15% 0%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 70%), radial-gradient(ellipse 50% 60% at 85% 10%, color-mix(in srgb, var(--ok) 12%, transparent), transparent 65%)",
+          pointerEvents: "none",
+          zIndex: 0,
+        }}
+      />
 
-      <p className="muted" style={{ marginTop: 0 }}>
-        Each <strong>run</strong> is one bot decision for one symbol: market snapshot → features → risk → signal →
-        policy → order → broker response → fill. Execution, re-pricing and cancels attach to the run that created
-        the order.
-      </p>
+      <div style={{ position: "relative", zIndex: 1 }}>
+        <div className="row" style={{ justifyContent: "space-between", marginBottom: "0.65rem" }}>
+          <div>
+            <p
+              className="muted"
+              style={{
+                margin: 0,
+                fontSize: "0.72rem",
+                letterSpacing: "0.08em",
+                textTransform: "uppercase",
+              }}
+            >
+              Alphabot · algorithmic trading
+            </p>
+            <h1 style={{ margin: "0.2rem 0 0", fontSize: "1.75rem", letterSpacing: "-0.02em" }}>
+              Strategy mind map
+            </h1>
+          </div>
+          <Link className="btn btn-ghost" href="/dashboard">
+            ← Dashboard
+          </Link>
+        </div>
 
-      {msg ? <p style={{ color: "var(--ok)" }}>{msg}</p> : null}
-
-      <section className="card" style={{ marginBottom: "1rem" }}>
-        <h2 style={{ marginTop: 0 }}>Signal tick</h2>
-        <p className="muted" style={{ marginTop: 0 }}>
-          Runs the active strategy once for every symbol in the current mode. In shadow mode nothing is sent to the broker.
-          Requires the worker process.
+        <p className="muted" style={{ marginTop: 0, maxWidth: "42rem" }}>
+          Build custom trading strategy bots at scale. Follow each decision chain live, rate fills
+          objectively against your model, and feed outcomes back so the bot can improve.
         </p>
-        <button className="btn" type="button" onClick={() => void triggerTick()}>
-          Run one tick now
-        </button>
-      </section>
 
-      <div style={{ display: "grid", gap: "1rem", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))" }}>
-        <section className="card">
-          <h2 style={{ marginTop: 0 }}>Runs</h2>
-          <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
-            {runs.map((r) => (
-              <li key={r.id}>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  style={{
-                    width: "100%",
-                    textAlign: "left",
-                    marginBottom: "0.35rem",
-                    border: selectedId === r.id ? "1px solid var(--accent)" : "1px solid var(--border)",
-                  }}
-                  onClick={() => setSelectedId(r.id)}
-                >
-                  <div style={{ fontSize: "0.85rem", color: "var(--muted)" }}>
-                    {new Date(r.createdAt).toLocaleString()}
-                  </div>
-                  <div>
-                    {r.symbol ?? "—"} · {r.cardCount} cards · {r.edgeCount} edges
-                  </div>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {runs.length === 0 ? <p className="muted">No runs yet.</p> : null}
-        </section>
+        <div className="row" style={{ gap: "0.5rem", marginBottom: "1rem" }}>
+          <button
+            className="btn"
+            type="button"
+            onClick={() => void triggerTick()}
+            style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}
+          >
+            Run strategy tick
+          </button>
+          <button
+            className="btn btn-ghost"
+            type="button"
+            onClick={() => setLive((v) => !v)}
+            style={{
+              borderColor: live ? "color-mix(in srgb, var(--ok) 50%, var(--border))" : undefined,
+            }}
+          >
+            {live ? (
+              <>
+                <span className="mm-live-dot" style={{ marginRight: 8, verticalAlign: "middle" }} />
+                Live following
+              </>
+            ) : (
+              "Live paused"
+            )}
+          </button>
+        </div>
 
-        <section className="card" style={{ gridColumn: "span 2 / auto" }}>
-          <h2 style={{ marginTop: 0 }}>Run detail</h2>
-          {!selectedId ? (
-            <p className="muted">Select a run.</p>
-          ) : !detail ? (
-            <p className="muted">Loading…</p>
-          ) : (
-            <>
-              <h3 style={{ fontSize: "1rem", marginBottom: "0.5rem" }}>Transitions</h3>
-              <ul style={{ paddingLeft: "1.1rem", marginBottom: "1.25rem" }}>
-                {detail.edges.map((e) => (
-                  <li key={e.id} style={{ marginBottom: "0.25rem" }}>
-                    <span style={{ color: "var(--muted)" }}>{e.kind}</span> · {cardTitle(e.fromCardId)} →{" "}
-                    {cardTitle(e.toCardId)}
-                    {e.label ? ` (${e.label})` : ""}
-                    {e.weight != null ? ` · p=${e.weight}` : ""}
-                  </li>
-                ))}
-              </ul>
-              <h3 style={{ fontSize: "1rem", marginBottom: "0.5rem" }}>Cards (timeline)</h3>
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-                {detail.cards.map((c) => (
-                  <CardView key={c.id} card={c} />
-                ))}
+        {msg ? (
+          <p style={{ color: "var(--ok)", marginTop: 0 }} className="muted">
+            {msg}
+          </p>
+        ) : null}
+
+        <section
+          className="card"
+          style={{
+            marginBottom: "1rem",
+            background:
+              "linear-gradient(120deg, color-mix(in srgb, var(--panel) 88%, #0b1018), var(--panel))",
+            position: "relative",
+            overflow: "hidden",
+            minHeight: 72,
+          }}
+        >
+          {bursts.map((b) => (
+            <span key={b.id} className="mm-fill-burst" style={{ left: b.left, top: b.top, fontSize: "1.35rem" }}>
+              {b.label}
+            </span>
+          ))}
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+            <div>
+              <div
+                className="muted"
+                style={{ fontSize: "0.72rem", letterSpacing: "0.06em", textTransform: "uppercase" }}
+              >
+                Live fills
               </div>
-            </>
-          )}
+              <div style={{ fontSize: "0.95rem", marginTop: "0.15rem" }}>
+                {fillCards.length === 0
+                  ? "Waiting for the bot to secure a trade…"
+                  : `${fillCards.length} fill${fillCards.length === 1 ? "" : "s"} on this run`}
+              </div>
+            </div>
+            <div style={{ textAlign: "right" }}>
+              <div className="muted" style={{ fontSize: "0.72rem" }}>
+                Notional secured
+              </div>
+              <div className="mm-amount ok" style={{ fontSize: "1.45rem" }}>
+                {sessionNotional > 0 ? `+$${formatUsd(sessionNotional)}` : "$0.00"}
+              </div>
+            </div>
+          </div>
         </section>
+
+        <div className="mm-layout">
+          <section className="card" style={{ padding: "0.85rem" }}>
+            <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Strategy runs</h2>
+            <p className="muted" style={{ marginTop: 0, fontSize: "0.8rem" }}>
+              One run = one symbol tick through signal → policy → execution.
+            </p>
+            <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+              {runs.map((r) => {
+                const selected = selectedId === r.id;
+                return (
+                  <li key={r.id}>
+                    <button
+                      type="button"
+                      className={`mm-run-btn${selected ? " is-selected" : ""}`}
+                      onClick={() => setSelectedId(r.id)}
+                    >
+                      <div className="row" style={{ justifyContent: "space-between", marginBottom: 2 }}>
+                        <strong style={{ fontSize: "0.95rem" }}>{r.symbol ?? "—"}</strong>
+                        <span
+                          className="muted"
+                          style={{
+                            fontSize: "0.7rem",
+                            textTransform: "uppercase",
+                            letterSpacing: "0.04em",
+                          }}
+                        >
+                          {r.status}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
+                        {new Date(r.createdAt).toLocaleString()}
+                      </div>
+                      <div style={{ fontSize: "0.78rem", marginTop: 2 }}>
+                        {r.cardCount} steps · {r.edgeCount} links
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            {runs.length === 0 ? (
+              <p className="muted" style={{ fontSize: "0.85rem" }}>
+                No runs yet. Queue a strategy tick to watch the first decision chain.
+              </p>
+            ) : null}
+          </section>
+
+          <section className="card" style={{ position: "relative" }}>
+            <div className="row" style={{ justifyContent: "space-between", marginBottom: "0.75rem" }}>
+              <h2 style={{ marginTop: 0, marginBottom: 0, fontSize: "1.05rem" }}>
+                {selectedId
+                  ? `Decision chain${detail?.symbol ? ` · ${detail.symbol}` : ""}`
+                  : "Decision chain"}
+              </h2>
+              {detail?.status ? (
+                <span className="muted" style={{ fontSize: "0.8rem" }}>
+                  {detail.status}
+                </span>
+              ) : null}
+            </div>
+
+            {!selectedId ? (
+              <p className="muted">Select a run to follow the bot’s reasoning and fills in real time.</p>
+            ) : !detail ? (
+              <p className="muted">Loading decision chain…</p>
+            ) : (
+              <>
+                <div className="mm-pipeline" style={{ marginBottom: "1rem" }}>
+                  {PIPELINE.map((step, i) => {
+                    const st = stageState(typeSet, step.key);
+                    return (
+                      <span key={step.key} style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                        {i > 0 ? <span className="mm-pipeline-arrow">→</span> : null}
+                        <span
+                          className={`mm-pipeline-step${st === "done" ? " is-done" : ""}${
+                            st === "current" ? " is-current mm-stage-active" : ""
+                          }`}
+                        >
+                          {step.label}
+                        </span>
+                      </span>
+                    );
+                  })}
+                </div>
+
+                {detail.edges.length > 0 ? (
+                  <details style={{ marginBottom: "0.85rem" }}>
+                    <summary className="muted" style={{ fontSize: "0.8rem", cursor: "pointer" }}>
+                      Causal transitions ({detail.edges.length})
+                    </summary>
+                    <ul style={{ paddingLeft: "1.1rem", margin: "0.4rem 0 0", fontSize: "0.85rem" }}>
+                      {detail.edges.map((e) => {
+                        const from =
+                          detail.cards.find((c) => c.id === e.fromCardId)?.title ?? e.fromCardId.slice(0, 8);
+                        const to =
+                          detail.cards.find((c) => c.id === e.toCardId)?.title ?? e.toCardId.slice(0, 8);
+                        return (
+                          <li key={e.id} style={{ marginBottom: "0.2rem" }}>
+                            <span className="muted">{e.kind}</span> · {from} → {to}
+                            {e.label ? ` (${e.label})` : ""}
+                            {e.weight != null ? ` · p=${e.weight}` : ""}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </details>
+                ) : null}
+
+                <div className="mm-chain">
+                  {detail.cards.map((c, i) => (
+                    <div key={c.id}>
+                      {i > 0 ? <div className="mm-chain-connector" aria-hidden /> : null}
+                      <CardView
+                        card={c}
+                        enter={enteringIds.has(c.id)}
+                        emphasize={c.cardType === "PnLUpdate" && enteringIds.has(c.id)}
+                      />
+                    </div>
+                  ))}
+                </div>
+                {detail.cards.length === 0 ? (
+                  <p className="muted">This run has no cards yet — keep live following on.</p>
+                ) : null}
+              </>
+            )}
+          </section>
+        </div>
       </div>
     </main>
   );
