@@ -155,4 +155,4 @@ Optional equity demo (still paper, still no keys): wizard → Mock market data +
 | See the log | `AuditEvent` `order_executed` / order intent `executed` |
 | Shorter demo ticks | `TICK_INTERVAL_MINUTES=1` in `.env`, recreate worker |
 
-When you are ready for real quotes and a broker paper API, follow the README [sandbox path](../README.md#4-sandbox-when-you-have-webull-keys) (Webull sandbox keys + Alpaca/Tiingo). Stay on **paper** or move to **shadow** before any live mode.
+When you are ready for real quotes and a broker paper API, follow the README [external API accounts](../README.md#3-external-api-accounts-toward-live) and [path to live](../README.md#path-to-live) (Webull sandbox keys + Alpaca/Tiingo). Stay on **paper** or move to **shadow** before any live mode.
