@@ -233,7 +233,7 @@ export function AgentsClient() {
                   <Link className="btn btn-ghost" href="/dashboard/mind-map">
                     Watch live
                   </Link>
-                  <Link className="btn btn-ghost" href="/dashboard/arena">
+                  <Link className="btn btn-ghost" href={`/dashboard/arena?highlight=${agent.id}`}>
                     Arena
                   </Link>
                 </div>

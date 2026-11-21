@@ -19,8 +19,14 @@ import {
 
 type MetricBoard = "hitRate" | "profit" | "score";
 
-export function ArenaClient() {
-  const [mode, setMode] = useState<MetricMode>("paper");
+export function ArenaClient({
+  initialMode,
+  highlightId,
+}: {
+  initialMode?: MetricMode;
+  highlightId?: string;
+} = {}) {
+  const [mode, setMode] = useState<MetricMode>(initialMode ?? "paper");
   const [window, setWindow] = useState<UiMetricWindow>("30d");
   const [board, setBoard] = useState<MetricBoard>("score");
   const [rows, setRows] = useState<ArenaRow[]>([]);
@@ -32,12 +38,12 @@ export function ArenaClient() {
   useEffect(() => {
     void (async () => {
       const w = await api<{ botMode: string }>("/api/v1/workspace");
-      if (w.ok) setMode(workspaceLane(w.body.botMode));
+      if (w.ok && !initialMode) setMode(workspaceLane(w.body.botMode));
       const bot = await api<{ bot: { status?: string } | null }>("/api/v1/bot");
       if (bot.ok) setBotRunning(bot.body.bot?.status === "running");
       setReady(true);
     })();
-  }, []);
+  }, [initialMode]);
 
   const refresh = useCallback(async () => {
     const apiWindow = toApiWindow(window);
@@ -209,7 +215,15 @@ export function ArenaClient() {
             const warming = r.decisionCount < WARMUP_SAMPLES;
             const rankLabel = r.rank != null ? `#${r.rank}` : "—";
             return (
-              <li key={r.agentId} className={warming || r.eligibility !== "ok" ? "is-warm" : ""}>
+              <li
+                key={r.agentId}
+                className={[
+                  warming || r.eligibility !== "ok" ? "is-warm" : "",
+                  highlightId === r.agentId ? "is-highlight" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+              >
                 <Link href={`/dashboard/agents/${r.agentId}`} className="ar-row">
                   <span className="ar-rank">{rankLabel}</span>
                   <span className="ar-name">

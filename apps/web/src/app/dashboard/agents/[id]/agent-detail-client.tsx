@@ -5,18 +5,24 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { api, errText } from "@/lib/api-client";
 import {
+  deriveTrophies,
   formatHitRate,
   formatUsd,
+  metricModeLabel,
+  metricModes,
   parseVersionConfig,
   snapshotForMode,
   type AgentSummary,
+  type AgentVersionSummary,
+  type ArenaRow,
   type MetricMode,
   workspaceLane,
 } from "@/lib/gamified-agents";
 import { AgentEditorSheet } from "../../gamified/agent-editor-sheet";
+import { ModeTrophyRow } from "../../gamified/mode-trophy-row";
 
 type AgentDetail = AgentSummary & {
-  versions?: { id: string; version: number; config: unknown }[];
+  versions?: AgentVersionSummary[];
   metrics?: AgentSummary["metrics"];
 };
 
@@ -26,6 +32,7 @@ export function AgentDetailClient() {
   const id = params.id;
   const [agent, setAgent] = useState<AgentDetail | null>(null);
   const [mode, setMode] = useState<MetricMode>("paper");
+  const [boards, setBoards] = useState<Partial<Record<MetricMode, ArenaRow[]>>>({});
   const [msg, setMsg] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
 
@@ -42,21 +49,22 @@ export function AgentDetailClient() {
       setMsg(errText(a.body.error));
       return;
     }
+    const lane = w.ok ? workspaceLane(w.body.botMode) : "paper";
     setAgent(a.body);
-    setMode(w.ok ? workspaceLane(w.body.botMode) : "paper");
+    setMode(lane);
     setMsg(null);
+
+    const lb = await api<{ rows: ArenaRow[] }>(`/api/v1/leaderboard?mode=${lane}&window=30d`);
+    if (lb.ok) {
+      setBoards((b) => ({ ...b, [lane]: lb.body.rows ?? [] }));
+    }
   }, [id]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
-  async function activate() {
-    const versionId = agent?.activeVersion?.id;
-    if (!versionId) {
-      setMsg("No version to activate");
-      return;
-    }
+  async function activateVersion(versionId: string) {
     const r = await api(`/api/v1/agents/${id}/versions/${versionId}/activate`, {
       method: "POST",
       json: {},
@@ -66,6 +74,11 @@ export function AgentDetailClient() {
   }
 
   const config = parseVersionConfig(agent?.activeVersion?.config);
+  const versions = agent?.versions?.length
+    ? agent.versions
+    : agent?.activeVersion
+      ? [agent.activeVersion]
+      : [];
 
   if (!agent && !msg) {
     return (
@@ -85,13 +98,16 @@ export function AgentDetailClient() {
   }
 
   const snap = snapshotForMode(agent.metrics, mode, "30d");
+  const trophies = deriveTrophies(agent.id, boards);
 
   return (
     <main className="ag-shell">
-      <div className="row" style={{ justifyContent: "space-between" }}>
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
         <div>
-          <p className="ag-kicker">Agent detail</p>
-          <h1 style={{ margin: "0.2rem 0 0" }}>
+          <Link href="/dashboard/agents" className="muted" style={{ fontSize: "0.85rem" }}>
+            ← Agents
+          </Link>
+          <h1 style={{ margin: "0.25rem 0 0" }}>
             {agent.displayName}{" "}
             {agent.isActive ? <span className="ag-pill ag-pill--ok">Active</span> : null}
             {agent.activeVersion ? (
@@ -101,26 +117,91 @@ export function AgentDetailClient() {
               </span>
             ) : null}
           </h1>
+          {agent.origin ? (
+            <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.85rem" }}>
+              {agent.origin}
+            </p>
+          ) : null}
         </div>
-        <Link className="btn btn-ghost" href="/dashboard/agents">
-          ← Agents
-        </Link>
+        <div className="row" style={{ gap: "0.5rem", alignItems: "center" }}>
+          <ModeTrophyRow trophies={trophies} />
+          <button
+            className="btn"
+            type="button"
+            onClick={() => setSheetOpen(true)}
+            disabled={!config}
+          >
+            Edit
+          </button>
+          <Link className="btn btn-ghost" href="/dashboard/mind-map">
+            Watch live
+          </Link>
+          <Link className="btn btn-ghost" href={`/dashboard/arena?highlight=${agent.id}`}>
+            Arena
+          </Link>
+        </div>
       </div>
 
       {msg ? <p className="muted">{msg}</p> : null}
 
       <section className="card" style={{ marginTop: "1rem" }}>
-        <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Arena · {mode}</h2>
-        {snap && snap.eligibility === "ok" ? (
-          <p style={{ margin: 0 }}>
-            {formatHitRate(snap.hitRate)} · {formatUsd(snap.profitUsd)} · n={snap.decisionCount}
-            {snap.metricMode === "backtest" ? " · simulated" : ""}
-          </p>
-        ) : (
-          <p className="muted" style={{ margin: 0 }}>
-            Warming up — need more scored decisions in this lane.
-          </p>
-        )}
+        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+          <h2 style={{ margin: 0, fontSize: "1rem" }}>Mode metrics</h2>
+          <div className="ar-tabs" role="tablist" aria-label="Mode lane">
+            {metricModes.map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="tab"
+                aria-selected={mode === m}
+                className={`ar-tab${mode === m ? " is-active" : ""}`}
+                onClick={() => setMode(m)}
+              >
+                {metricModeLabel(m)}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div
+          className="ag-mini-stats"
+          style={{
+            marginTop: "0.85rem",
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
+            gap: "0.75rem",
+          }}
+        >
+          <div>
+            <div className="muted">Hit-rate</div>
+            <strong>
+              {snap ? formatHitRate(snap.hitRate) : "—"}{" "}
+              <span className="muted" style={{ fontWeight: 400 }}>
+                n={snap?.decisionCount ?? 0}
+              </span>
+            </strong>
+          </div>
+          <div>
+            <div className="muted">
+              Profit{snap?.metricMode === "backtest" ? " (sim)" : ""}
+            </div>
+            <strong className={(snap?.profitUsd ?? 0) >= 0 ? "ok" : "bad"}>
+              {snap ? formatUsd(snap.profitUsd) : "—"}
+            </strong>
+          </div>
+          <div>
+            <div className="muted">Profit volume</div>
+            <strong>{snap ? formatUsd(snap.profitVolumeUsd) : "—"}</strong>
+          </div>
+          <div>
+            <div className="muted">Composite score</div>
+            <strong>{snap ? snap.score.toFixed(1) : "—"}</strong>
+          </div>
+        </div>
+        <p className="muted" style={{ fontSize: "0.8rem", marginBottom: 0 }}>
+          Lane: <strong>{metricModeLabel(mode)}</strong>
+          {snap?.eligibility === "insufficient_samples" ? " · warming up" : null}
+          {!snap ? " · no snapshot yet" : null}
+        </p>
       </section>
 
       <section className="card" style={{ marginTop: "1rem" }}>
@@ -143,27 +224,49 @@ export function AgentDetailClient() {
         )}
       </section>
 
-      <div className="row" style={{ marginTop: "1rem" }}>
-        {!agent.isActive ? (
-          <button className="btn" type="button" onClick={() => void activate()}>
-            Activate
-          </button>
-        ) : null}
-        <button
-          className="btn btn-ghost"
-          type="button"
-          onClick={() => setSheetOpen(true)}
-          disabled={!config}
-        >
-          Edit
-        </button>
-        <Link className="btn btn-ghost" href="/dashboard/mind-map">
-          Watch live
-        </Link>
-        <Link className="btn btn-ghost" href="/dashboard/arena">
-          Arena
-        </Link>
-      </div>
+      <section className="card" style={{ marginTop: "1rem" }}>
+        <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Versions</h2>
+        {versions.length === 0 ? (
+          <p className="muted" style={{ margin: 0 }}>
+            No versions yet.
+          </p>
+        ) : (
+          <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+            {versions.map((v) => (
+              <li
+                key={v.id}
+                className="row"
+                style={{
+                  justifyContent: "space-between",
+                  borderBottom: "1px solid var(--border)",
+                  padding: "0.55rem 0",
+                }}
+              >
+                <div>
+                  <strong>v{v.version}</strong>{" "}
+                  {v.id === agent.activeVersion?.id ? (
+                    <span className="ag-pill ag-pill--ok">Active</span>
+                  ) : null}
+                  <div className="muted" style={{ fontSize: "0.8rem" }}>
+                    {v.changeSummary ?? "—"}
+                    {v.createdAt ? ` · ${new Date(v.createdAt).toLocaleString()}` : ""}
+                    {v.createdBy ? ` · ${v.createdBy}` : ""}
+                  </div>
+                </div>
+                {v.id !== agent.activeVersion?.id ? (
+                  <button
+                    className="btn btn-ghost"
+                    type="button"
+                    onClick={() => void activateVersion(v.id)}
+                  >
+                    Activate
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <AgentEditorSheet
         open={sheetOpen}

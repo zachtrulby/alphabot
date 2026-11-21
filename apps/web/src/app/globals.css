@@ -569,6 +569,17 @@ button {
 .ar-list li.is-warm .ar-row {
   opacity: 0.72;
 }
+.ar-list li.is-highlight .ar-row {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-radius: 8px;
+  outline: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+}
+.ar-window {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  align-items: center;
+}
 .ar-rank {
   font-weight: 700;
   color: var(--muted);
