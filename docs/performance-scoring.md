@@ -1,0 +1,36 @@
+# Performance scoring (gamified agents)
+
+Implements architecture v0.1 metric contract on top of Agent APIs: mode-scoped **hit-rate**, **profitUsd**, **profitVolumeUsd**, and **composite score**.
+
+See also: [gamified-agents-architecture.md](./gamified-agents-architecture.md).
+
+## Metric modes (lanes)
+
+| `metricMode` | Writer | Source |
+|--------------|--------|--------|
+| `backtest` | Backtest queue | Monte Carlo `SimulationRun` → `scoreBacktestMetrics` |
+| `paper` | Execution (paper sell) | Realized PnL vs paper avg cost |
+| `shadow` | Signal tick (`SHADOW_MODE`) | Would-have lots marked vs later mid (`ShadowOpenLot`) |
+| `live` | Broker fill apply (sell) | Bot book avg cost via `computeBotBook` |
+
+Mode isolation is enforced with `assertMetricModeForBotMode` — paper never writes `live`.
+
+## Definitions
+
+| Metric | Formula |
+|--------|---------|
+| **hitRate** | `#hits / #scored decisions` (`pnlUsd > 0`) |
+| **profitUsd** | Σ `pnlUsd` (signed). Backtest: `meanReturnPct/100 × maxNotionalUsd` |
+| **profitVolumeUsd** | Σ `max(pnlUsd, 0)` (gross winning dollars) |
+| **score** | `100 · hitRate · log10(10 + profitVolumeUsd) · min(1, decisionCount / 50)` |
+| **eligibility** | `decisionCount < 10` → `insufficient_samples` |
+
+`scoreFormulaVersion: 1`. Backtest snapshots use `unit: "simulated"`.
+
+## Persistence
+
+- Ledger: `AgentTradeOutcome` (`idempotencyKey`)
+- Projections: `AgentMetricSnapshot` per `(agentId, metricMode, window, scopeKey)`
+- Shadow: `ShadowOpenLot` until next quote resolve
+
+Pure helpers: `@alphabot/core-domain` (`summarizeOutcomes`, `computeAgentScore`) and `@alphabot/quant` (`scoreBacktestMetrics`, `shadowMarkPnl`, `realizedPnlForLongClose`).

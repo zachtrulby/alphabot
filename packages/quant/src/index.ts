@@ -6,3 +6,4 @@ export * from "./rng.js";
 export * from "./risk.js";
 export * from "./pricing.js";
 export * from "./signal.js";
+export * from "./scoring.js";

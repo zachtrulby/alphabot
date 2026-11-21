@@ -120,6 +120,13 @@ export async function applyBrokerOrder(prisma: PrismaClient, row: Row, bo: Broke
       json({ clientOrderId: row.id, filledQuantity: filled, avgFillPrice: px, fillGapBps: gapBps, feesUsd: bo.feesUsd }),
       { orderIntentId: row.orderIntentId },
     );
+    if (row.side === "sell") {
+      try {
+        await recordLiveSellScore(prisma, row, fillDelta, px, Number(bo.feesUsd ?? 0));
+      } catch (e) {
+        console.warn("[worker] live score dual-write failed", (e as Error).message);
+      }
+    }
   }
 
   if (bo.status === "rejected" && statusChanged) {
@@ -130,6 +137,63 @@ export async function applyBrokerOrder(prisma: PrismaClient, row: Row, bo: Broke
 
   if (terminal) await settleIntentAfterTerminal(prisma, updated, chain);
   return { fillDelta, statusChanged, row: updated };
+}
+
+/** Score a live/limited sell fill against bot book average cost (architecture §5.1). */
+async function recordLiveSellScore(
+  prisma: PrismaClient,
+  row: Row,
+  fillQty: number,
+  fillPx: number,
+  feesUsd: number,
+): Promise<void> {
+  const ws = await prisma.workspace.findUnique({ where: { id: row.workspaceId } });
+  if (!ws) return;
+  if (ws.botMode !== "live_limited" && ws.botMode !== "live_full") return;
+
+  const { resolveActiveAgent, recordRealizedOutcome } = await import("./agent-metrics.js");
+  const { realizedPnlForLongClose } = await import("@alphabot/quant");
+  const { computeBotBook } = await import("@alphabot/core-domain");
+
+  const agent = await resolveActiveAgent(prisma, row.workspaceId);
+  if (!agent) return;
+
+  const priorOrders = await prisma.brokerOrder.findMany({
+    where: {
+      workspaceId: row.workspaceId,
+      status: { in: ["filled", "partially_filled", "cancelled"] },
+      filledQuantity: { gt: 0 },
+      id: { not: row.id },
+    },
+    orderBy: { createdAt: "asc" },
+  });
+  const fills = priorOrders
+    .filter((o) => Number(o.filledQuantity) > 0 && o.avgFillPrice != null)
+    .map((o) => ({
+      symbol: o.symbol,
+      side: o.side as "buy" | "sell",
+      quantity: Number(o.filledQuantity),
+      price: Number(o.avgFillPrice),
+      feesUsd: Number(o.feesUsd ?? 0),
+      at: (o.closedAt ?? o.createdAt).getTime(),
+    }));
+  const book = computeBotBook({ fills, brokerPositions: [], openBuys: [] });
+  const avgCost = book.positions.find((p) => p.symbol === row.symbol)?.avgCost ?? fillPx;
+  const pnlUsd = realizedPnlForLongClose({ qty: fillQty, exitPx: fillPx, avgCost, feesUsd });
+
+  await recordRealizedOutcome(prisma, {
+    workspaceId: row.workspaceId,
+    agent,
+    metricMode: "live",
+    botMode: ws.botMode as "live_limited" | "live_full",
+    symbol: row.symbol,
+    side: "sell",
+    pnlUsd,
+    notionalUsd: fillQty * fillPx,
+    orderIntentId: row.orderIntentId,
+    brokerOrderId: row.id,
+    idempotencyParts: ["live", row.id, String(fillQty), String(fillPx)],
+  });
 }
 
 /** Bot-initiated re-price cancels are continued by the reconciler; everything else closes the intent. */
