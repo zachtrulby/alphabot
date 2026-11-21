@@ -94,3 +94,163 @@ button {
   gap: 0.2rem 1rem;
   font-size: 0.9rem;
 }
+
+/* Mind map — live fill +amount bursts */
+@keyframes mm-fill-float {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.92);
+  }
+  12% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-28px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-56px) scale(0.96);
+  }
+}
+@keyframes mm-fill-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 14px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+@keyframes mm-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes mm-stage-lit {
+  from {
+    filter: brightness(0.7);
+  }
+  to {
+    filter: brightness(1);
+  }
+}
+@keyframes mm-live-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.mm-fill-burst {
+  position: absolute;
+  pointer-events: none;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ok);
+  text-shadow: 0 0 18px color-mix(in srgb, var(--ok) 45%, transparent);
+  animation: mm-fill-float 1.85s ease-out forwards;
+  z-index: 5;
+  white-space: nowrap;
+}
+.mm-fill-highlight {
+  animation: mm-fill-pulse 1.4s ease-out;
+}
+.mm-card-enter {
+  animation: mm-card-in 0.38s ease-out both;
+}
+.mm-stage-active {
+  animation: mm-stage-lit 0.45s ease-out both;
+}
+.mm-live-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+  animation: mm-live-dot 1.2s ease-in-out infinite;
+}
+.mm-pipeline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+.mm-pipeline-step {
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  padding: 0.28rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  background: #0b1018;
+}
+.mm-pipeline-step.is-done {
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--border));
+  color: var(--text);
+  background: color-mix(in srgb, var(--ok) 12%, #0b1018);
+}
+.mm-pipeline-step.is-current {
+  border-color: var(--accent);
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 18%, #0b1018);
+}
+.mm-pipeline-arrow {
+  color: var(--muted);
+  font-size: 0.7rem;
+  opacity: 0.55;
+}
+.mm-chain {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.mm-chain-connector {
+  width: 2px;
+  height: 0.65rem;
+  margin-left: 1.1rem;
+  background: linear-gradient(180deg, var(--border), color-mix(in srgb, var(--accent) 40%, var(--border)));
+}
+.mm-run-btn {
+  width: 100%;
+  text-align: left;
+  margin-bottom: 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.65rem 0.75rem;
+  background: #0b1018;
+  color: var(--text);
+}
+.mm-run-btn.is-selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, #0b1018);
+}
+.mm-run-btn:hover {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+}
+.mm-amount {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.mm-layout {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+}
+@media (max-width: 800px) {
+  .mm-layout {
+    grid-template-columns: 1fr;
+  }
+}

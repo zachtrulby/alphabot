@@ -179,7 +179,12 @@ export function DashboardClient() {
   return (
     <main style={{ maxWidth: 960, margin: "2rem auto", padding: "0 1.25rem" }}>
       <div className="row" style={{ justifyContent: "space-between", marginBottom: "1.5rem" }}>
-        <h1 style={{ margin: 0 }}>Dashboard</h1>
+        <div>
+          <h1 style={{ margin: 0 }}>Dashboard</h1>
+          <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.9rem" }}>
+            Quant workspace — strategy bots, objective performance, self-improvement.
+          </p>
+        </div>
         <button className="btn btn-ghost" type="button" onClick={() => signOut({ callbackUrl: "/" })}>
           Sign out
         </button>
@@ -229,7 +234,7 @@ export function DashboardClient() {
             Clear cap
           </button>
           <Link className="btn btn-ghost" href="/dashboard/mind-map">
-            Mind map (V2) →
+            Strategy mind map →
           </Link>
         </div>
         <div className="row" style={{ marginTop: "0.75rem" }}>
