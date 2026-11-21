@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CardView, fillNotionalUsd, type CardRow } from "./card-view";
+import { AgentChip } from "./agent-chip";
+import { ArenaSnapshot } from "./arena-snapshot";
 
 type RunRow = {
   id: string;
@@ -242,32 +244,35 @@ export function MindMapClient() {
           objectively against your model, and feed outcomes back so the bot can improve.
         </p>
 
-        <div className="row" style={{ gap: "0.5rem", marginBottom: "1rem" }}>
-          <button
-            className="btn"
-            type="button"
-            onClick={() => void triggerTick()}
-            style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}
-          >
-            Run strategy tick
-          </button>
-          <button
-            className="btn btn-ghost"
-            type="button"
-            onClick={() => setLive((v) => !v)}
-            style={{
-              borderColor: live ? "color-mix(in srgb, var(--ok) 50%, var(--border))" : undefined,
-            }}
-          >
-            {live ? (
-              <>
-                <span className="mm-live-dot" style={{ marginRight: 8, verticalAlign: "middle" }} />
-                Live following
-              </>
-            ) : (
-              "Live paused"
-            )}
-          </button>
+        <div className="row" style={{ justifyContent: "space-between", gap: "0.75rem", marginBottom: "0.75rem" }}>
+          <AgentChip />
+          <div className="row" style={{ gap: "0.5rem" }}>
+            <button
+              className="btn"
+              type="button"
+              onClick={() => void triggerTick()}
+              style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}
+            >
+              Run strategy tick
+            </button>
+            <button
+              className="btn btn-ghost"
+              type="button"
+              onClick={() => setLive((v) => !v)}
+              style={{
+                borderColor: live ? "color-mix(in srgb, var(--ok) 50%, var(--border))" : undefined,
+              }}
+            >
+              {live ? (
+                <>
+                  <span className="mm-live-dot" style={{ marginRight: 8, verticalAlign: "middle" }} />
+                  Live following
+                </>
+              ) : (
+                "Live paused"
+              )}
+            </button>
+          </div>
         </div>
 
         {msg ? (
@@ -316,6 +321,8 @@ export function MindMapClient() {
             </div>
           </div>
         </section>
+
+        <ArenaSnapshot />
 
         <div className="mm-layout">
           <section className="card" style={{ padding: "0.85rem" }}>

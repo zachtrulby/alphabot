@@ -319,3 +319,249 @@ button {
 .gs-key-form code {
   font-size: 0.85em;
 }
+
+/* Agents collection + Arena */
+.ag-shell,
+.ar-shell {
+  max-width: 1100px;
+  margin: 2rem auto;
+  padding: 0 1.25rem 3rem;
+}
+.ag-kicker {
+  margin: 0;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ag-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+}
+.ag-card {
+  background:
+    radial-gradient(600px 180px at 0% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 55%),
+    var(--panel);
+}
+.ag-empty {
+  text-align: left;
+}
+.ag-running {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border: 1px solid color-mix(in srgb, var(--ok) 45%, var(--border));
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+}
+.ag-mini-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+.ag-chip {
+  background: #0b1018;
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 0.28rem 0.6rem;
+  font-size: 0.8rem;
+}
+.ag-chip.is-on {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: color-mix(in srgb, var(--accent) 14%, #0b1018);
+}
+.ag-dials {
+  display: grid;
+  gap: 0.65rem;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+.ag-trophies {
+  display: flex;
+  gap: 0.3rem;
+}
+.ag-trophy {
+  width: 1.35rem;
+  height: 1.35rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  background: #0b1018;
+}
+.ag-trophy.is-ribbon {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+}
+.ag-trophy.is-medal {
+  color: #f5d78e;
+  border-color: color-mix(in srgb, #c9a227 55%, var(--border));
+  background: color-mix(in srgb, #c9a227 12%, #0b1018);
+}
+.ag-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(4, 8, 14, 0.62);
+  z-index: 40;
+  display: flex;
+  justify-content: flex-end;
+}
+.ag-sheet {
+  width: min(440px, 100%);
+  height: 100%;
+  overflow: auto;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+  padding: 1.25rem;
+  box-shadow: -18px 0 40px rgba(0, 0, 0, 0.35);
+}
+
+.ar-mode-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.ar-mode-tab,
+.ar-subtab {
+  border: 1px solid var(--border);
+  background: #0b1018;
+  color: var(--muted);
+  border-radius: 8px;
+  padding: 0.4rem 0.75rem;
+  font-size: 0.85rem;
+}
+.ar-mode-tab.is-on,
+.ar-subtab.is-on {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  background: color-mix(in srgb, var(--accent) 14%, #0b1018);
+}
+.ar-mode-hint {
+  margin-left: 0.35rem;
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ok);
+}
+.ar-subtoggle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.ar-sim-badge {
+  font-size: 0.72rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 0.25rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, #f59e0b 45%, var(--border));
+  color: #f59e0b;
+}
+.ar-podium {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 1rem;
+}
+.ar-podium-card {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  padding: 0.85rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+}
+.ar-medal {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 0.25rem;
+}
+.ar-medal-1 { color: #f5d78e; }
+.ar-medal-2 { color: #c0c7d4; }
+.ar-medal-3 { color: #c4895a; }
+.ar-board {
+  padding: 0.5rem 0.85rem;
+}
+.ar-row {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(8rem, 1.4fr) 1fr 1fr 1fr 4.5rem minmax(8rem, auto);
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.55rem 0.2rem;
+  border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9rem;
+}
+.ar-row-head {
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom-color: color-mix(in srgb, var(--border) 80%, transparent);
+}
+.ar-row.is-highlight {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.ar-row.is-warm {
+  opacity: 0.72;
+}
+.ar-rank {
+  font-weight: 700;
+}
+.ar-warm {
+  margin-left: 0.4rem;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.mm-agent-chip,
+.mm-arena-snapshot {
+  font-size: 0.82rem;
+}
+.mm-arena-snapshot {
+  margin: 0 0 1rem;
+  padding: 0.55rem 0.85rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--panel) 88%, #0b1018);
+  color: var(--muted);
+}
+.mm-arena-snapshot strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 800px) {
+  .ar-podium {
+    grid-template-columns: 1fr;
+  }
+  .ar-row,
+  .ar-row-head {
+    grid-template-columns: 2rem 1fr;
+    gap: 0.25rem 0.75rem;
+  }
+  .ar-row > span:nth-child(n + 3) {
+    grid-column: 2;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mm-fill-burst,
+  .mm-fill-highlight,
+  .mm-card-enter,
+  .mm-stage-active,
+  .mm-live-dot {
+    animation: none !important;
+  }
+}
