@@ -254,3 +254,68 @@ button {
     grid-template-columns: 1fr;
   }
 }
+
+/* Getting Started — same pipeline / chain language as the V2 mind map */
+.gs-shell {
+  max-width: 1100px;
+  margin: 2rem auto;
+  padding: 0 1.25rem 3rem;
+}
+.gs-hero {
+  margin-bottom: 1.25rem;
+  padding: 1.25rem 1.35rem;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(900px 280px at 12% -20%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 55%),
+    radial-gradient(700px 240px at 88% 0%, color-mix(in srgb, var(--ok) 10%, transparent), transparent 50%),
+    var(--panel);
+}
+.gs-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.gs-layout {
+  align-items: start;
+}
+.gs-rail {
+  position: sticky;
+  top: 1rem;
+}
+.gs-panel {
+  min-height: 320px;
+}
+.gs-steps {
+  padding-left: 1.2rem;
+  display: grid;
+  gap: 0.45rem;
+}
+.gs-steps li::marker {
+  color: var(--accent);
+}
+.gs-connection-row {
+  border-top: 1px solid var(--border);
+  padding: 0.55rem 0;
+}
+.gs-signup-callout {
+  padding: 0.75rem 0.9rem;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, #0b1018);
+  font-size: 0.92rem;
+}
+.gs-banner {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--accent) 12%, transparent), transparent 55%),
+    var(--panel);
+}
+.gs-key-form code {
+  font-size: 0.85em;
+}

@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { WebullApiKeyForm } from "@/components/onboarding/webull-api-key-form";
+import { WEBULL_LINKS } from "@/lib/onboarding";
 
 type Readiness = { ready: boolean; items: { code: string; ok: boolean; label: string; detail?: string }[] };
 type Workspace = {
@@ -34,8 +36,6 @@ type Connection = {
   tradeTestPassedAt: string | null;
 };
 type RiskAnswers = { experience: string; lossComfortPct: number; badWeekReaction: string };
-type Account = { accountId: string; accountType: string; currency: string; label?: string; eligible: boolean };
-type Step = { step: string; ok: boolean; detail: string };
 type Preset = { name: string; symbols: string[]; maxDrawdownPct: number; stdDevEntryMultiplier: number };
 
 async function api<T = Record<string, unknown>>(url: string, init?: RequestInit & { json?: unknown }) {
@@ -103,7 +103,8 @@ export function ConnectWebullClient() {
       </div>
       <p className="muted" style={{ marginTop: 0 }}>
         The bot trades a separate budget inside your Webull cash account with limit orders. Your own holdings are never
-        touched. Start on the sandbox, then switch to a live account once the test order passes.
+        touched. Start on the sandbox, then switch to a live account once the test order passes. New accounts: use{" "}
+        <Link href="/dashboard/getting-started">Getting Started</Link> for the paper-trading signup path and UI key entry.
       </p>
       {msg ? <p className={msg.bad ? "bad" : "ok"}>{msg.text}</p> : null}
 
@@ -409,181 +410,49 @@ function MarketDataStep(props: StepProps & { done: boolean }) {
 }
 
 function BrokerStep(props: StepProps & { ws: Workspace | null; done: boolean }) {
-  const [connections, setConnections] = useState<Connection[]>([]);
-  const [broker, setBroker] = useState("webull");
-  const [environment, setEnvironment] = useState("sandbox");
-  const [appKey, setAppKey] = useState("");
-  const [appSecret, setAppSecret] = useState("");
-  const [active, setActive] = useState<string | null>(null);
-  const [session, setSession] = useState<{ state: string; detail?: string } | null>(null);
-  const [accounts, setAccounts] = useState<Account[] | null>(null);
-  const [steps, setSteps] = useState<Step[] | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    const r = await api<{ connections: Connection[] }>("/api/v1/broker/connections");
-    if (r.ok) setConnections(r.body.connections);
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const sandboxPassed = connections.some((c) => c.environment === "sandbox" && c.tradeTestPassedAt);
-  const liveAllowed = !!props.ws?.liveTradingEnabled && sandboxPassed;
+  const [sandboxPassed, setSandboxPassed] = useState(false);
 
   useEffect(() => {
-    if (!active || session?.state === "ready" || session?.state === "error") return;
-    const t = setInterval(async () => {
-      const r = await api<{ state: string; detail?: string }>(`/api/v1/broker/connections/${active}/session`);
-      setSession(r.body);
-    }, 3000);
-    return () => clearInterval(t);
-  }, [active, session?.state]);
-
-  async function connect() {
-    setBusy(true);
-    setSteps(null);
-    setAccounts(null);
-    const r = await api<{ connection: Connection; session?: { state: string; detail?: string } }>("/api/v1/broker/connections", {
-      method: "POST",
-      json: { broker, environment: broker === "mock" ? "sandbox" : environment, appKey, appSecret },
+    void api<{ connections: Connection[] }>("/api/v1/broker/connections").then((r) => {
+      if (r.ok) {
+        setSandboxPassed(r.body.connections.some((c) => c.environment === "sandbox" && c.tradeTestPassedAt));
+      }
     });
-    setBusy(false);
-    if (!r.ok) return props.say(errText(r.body.error), true);
-    setActive(r.body.connection.id);
-    setSession(r.body.session ?? { state: "initializing" });
-    setAppSecret("");
-    await load();
-  }
+  }, [props.done]);
 
-  async function loadAccounts(id: string) {
-    setActive(id);
-    const r = await api<{ accounts: Account[] }>(`/api/v1/broker/connections/${id}/accounts`);
-    if (!r.ok) return props.say(errText(r.body.error), true);
-    setAccounts(r.body.accounts);
-  }
-
-  async function pick(accountId: string) {
-    if (!active) return;
-    const r = await api(`/api/v1/broker/connections/${active}/accounts`, { method: "POST", json: { accountId } });
-    if (!r.ok) return props.say(errText(r.body.error), true);
-    props.say("Account selected.");
-    await load();
-  }
-
-  async function validate(id: string) {
-    setActive(id);
-    setBusy(true);
-    const r = await api<{ steps: Step[] }>(`/api/v1/broker/connections/${id}/validate`, { method: "POST" });
-    setBusy(false);
-    setSteps(r.body.steps ?? []);
-    props.say(r.ok ? "Connection validated." : "Validation failed. See the steps below.", !r.ok);
-    await load();
-    await props.onSaved();
-  }
-
-  async function revoke(id: string) {
-    const r = await api(`/api/v1/broker/connections/${id}`, { method: "DELETE" });
-    if (!r.ok) props.say(errText(r.body.error), true);
-    await load();
-    await props.onSaved();
-  }
+  const liveAllowed = !!props.ws?.liveTradingEnabled && sandboxPassed;
 
   return (
     <Section n={4} title="Webull connection" done={props.done}>
-      <p className="muted" style={{ marginTop: 0 }}>
-        Create an App Key and Secret in the Webull developer portal (sandbox first). After connecting, approve the login
-        request in your Webull app; this page waits for it.
-      </p>
-      <div className="row" style={{ alignItems: "end" }}>
-        <label className="label">
-          Broker
-          <select className="input" value={broker} onChange={(e) => setBroker(e.target.value)}>
-            <option value="webull">Webull</option>
-            <option value="mock">Mock broker (testing)</option>
-          </select>
-        </label>
-        {broker === "webull" ? (
-          <>
-            <label className="label">
-              Environment
-              <select className="input" value={environment} onChange={(e) => setEnvironment(e.target.value)}>
-                <option value="sandbox">Sandbox</option>
-                <option value="live" disabled={!liveAllowed}>
-                  Live{liveAllowed ? "" : " (needs live beta + sandbox test)"}
-                </option>
-              </select>
-            </label>
-            <label className="label">
-              App Key
-              <input className="input" value={appKey} onChange={(e) => setAppKey(e.target.value)} />
-            </label>
-            <label className="label">
-              App Secret
-              <input className="input" type="password" value={appSecret} onChange={(e) => setAppSecret(e.target.value)} />
-            </label>
-          </>
-        ) : null}
-        <button className="btn" type="button" disabled={busy} onClick={() => void connect()}>
-          Connect
-        </button>
-      </div>
-
-      {session && active ? (
-        <p className={session.state === "ready" ? "ok" : session.state === "error" ? "bad" : "warn"}>
-          Session: {session.state}
-          {session.state === "token_pending" ? " · approve the login in your Webull app" : ""}
-          {session.detail ? ` · ${session.detail}` : ""}
-        </p>
-      ) : null}
-
-      <ul style={{ listStyle: "none", padding: 0 }}>
-        {connections.map((c) => (
-          <li key={c.id} style={{ borderTop: "1px solid var(--border)", padding: "0.5rem 0" }}>
-            <div>
-              <strong>{c.label}</strong> · <span className={c.status === "validated" ? "ok" : c.status === "error" ? "bad" : "warn"}>{c.status}</span>
-              {c.tradeTestPassedAt ? <span className="ok"> · test order passed</span> : null}
-              {c.statusDetail ? <span className="muted"> · {c.statusDetail}</span> : null}
-            </div>
-            <div className="row" style={{ marginTop: "0.35rem" }}>
-              <button className="btn btn-ghost" type="button" onClick={() => void loadAccounts(c.id)}>
-                Choose account
-              </button>
-              <button className="btn btn-ghost" type="button" disabled={busy} onClick={() => void validate(c.id)}>
-                {c.environment === "sandbox" ? "Validate + test order" : "Validate"}
-              </button>
-              <button className="btn btn-ghost" type="button" onClick={() => void revoke(c.id)}>
-                Disconnect
-              </button>
-            </div>
-            {active === c.id && accounts ? (
-              <ul style={{ paddingLeft: "1.1rem" }}>
-                {accounts.map((a) => (
-                  <li key={a.accountId}>
-                    {a.label ?? a.accountId} · {a.accountType} · {a.currency}{" "}
-                    {a.eligible ? (
-                      <button className="btn btn-ghost" type="button" onClick={() => void pick(a.accountId)} style={{ padding: "0 0.5rem" }}>
-                        use this account
-                      </button>
-                    ) : (
-                      <span className="muted">(cash accounts only)</span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            {active === c.id && steps ? (
-              <ul style={{ paddingLeft: "1.1rem" }}>
-                {steps.map((s) => (
-                  <li key={s.step} className={s.ok ? "ok" : "bad"}>
-                    {s.step}: {s.detail}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
+      <div className="gs-signup-callout" style={{ marginBottom: "0.85rem" }}>
+        <strong>Paper trading account (sandbox)</strong>
+        <ol className="gs-steps" style={{ marginBottom: 0 }}>
+          <li>
+            Apply for sandbox API access in{" "}
+            <a href={WEBULL_LINKS.developerPortal} target="_blank" rel="noreferrer">
+              Webull OpenAPI Management
+            </a>{" "}
+            (
+            <a href={WEBULL_LINKS.apiApplication} target="_blank" rel="noreferrer">
+              guide
+            </a>
+            ).
           </li>
-        ))}
-      </ul>
+          <li>When keys arrive, paste App Key and App Secret below — stored encrypted per workspace, not in env files.</li>
+          <li>Approve login in the Webull app if prompted, pick a cash account, then Validate + test order.</li>
+        </ol>
+      </div>
+      <WebullApiKeyForm
+        liveAllowed={liveAllowed}
+        say={props.say}
+        onConnected={async () => {
+          const r = await api<{ connections: Connection[] }>("/api/v1/broker/connections");
+          if (r.ok) {
+            setSandboxPassed(r.body.connections.some((c) => c.environment === "sandbox" && c.tradeTestPassedAt));
+          }
+          await props.onSaved();
+        }}
+      />
     </Section>
   );
 }

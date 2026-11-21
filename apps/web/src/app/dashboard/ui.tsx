@@ -11,6 +11,7 @@ type Workspace = {
   killSwitch: boolean;
   tradingBudgetUsd?: number | null;
   tradingBudgetConsumedUsd?: number;
+  gettingStartedCompleted?: boolean;
 };
 type Paper = { cashUsd: number; positions: unknown[] };
 type Profile = { id: string; name: string; isActive: boolean };
@@ -194,6 +195,22 @@ export function DashboardClient() {
         <p style={{ color: "var(--ok)", marginTop: 0 }}>{msg}</p>
       ) : null}
 
+      {workspace && workspace.gettingStartedCompleted === false ? (
+        <section className="card gs-banner" style={{ marginBottom: "1rem" }}>
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <div>
+              <strong>Getting Started</strong>
+              <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.9rem" }}>
+                Finish the paper-trading path: Webull sandbox signup and App Key / App Secret in the UI.
+              </p>
+            </div>
+            <Link className="btn" href="/dashboard/getting-started">
+              Resume walkthrough →
+            </Link>
+          </div>
+        </section>
+      ) : null}
+
       <LivePanel />
 
       <section className="card" style={{ marginBottom: "1rem" }}>
@@ -235,6 +252,9 @@ export function DashboardClient() {
           </button>
           <Link className="btn btn-ghost" href="/dashboard/mind-map">
             Strategy mind map →
+          </Link>
+          <Link className="btn btn-ghost" href="/dashboard/getting-started">
+            Getting Started →
           </Link>
         </div>
         <div className="row" style={{ marginTop: "0.75rem" }}>
