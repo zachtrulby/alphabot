@@ -196,7 +196,27 @@ async function tickSymbol(
     json({ ...decision, notionalUsd: notional }),
   );
   if (!decision.ok) {
-    // Shadow mode records the full decision so the user can see what the bot would have done.
+    // Shadow: SHADOW_MODE is not a scoring reject — resolve priors and open a would-have lot.
+    if (mode === "live_shadow" && decision.code === "SHADOW_MODE" && notional > 0) {
+      try {
+        const { resolveShadowLotsAndOpen } = await import("./lib/agent-metrics.js");
+        await resolveShadowLotsAndOpen(prisma, {
+          workspaceId: ws.id,
+          symbol,
+          mid: quoteMid(quote),
+          botRunId: chain.runId,
+          next: { side: sig.action, notionalUsd: notional },
+        });
+        await chain.add(
+          "OrderIntent",
+          `Shadow would ${sig.action} · $${notional.toFixed(2)}`,
+          "No broker order sent. Score resolves against later quotes.",
+          json({ shadow: true, notionalUsd: notional, mid: quoteMid(quote) }),
+        );
+      } catch (e) {
+        console.warn("[worker] shadow score dual-write failed", (e as Error).message);
+      }
+    }
     await chain.finish("rejected");
     return { symbol, action: sig.action, blocked: decision.code };
   }
