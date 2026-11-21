@@ -90,6 +90,8 @@ model Workspace {
   botRuns                     BotRun[]
   mindMapCards                MindMapCard[]
   mindMapEdges                MindMapEdge[]
+  agents                      Agent[]
+  agentTradeOutcomes          AgentTradeOutcome[]
   createdAt                   DateTime           @default(now())
   updatedAt                   DateTime           @updatedAt
 }
@@ -202,24 +204,139 @@ model StrategyProfile {
   name        String
   configJson  Json
   isActive    Boolean   @default(false)
+  /// Optional link to gamified Agent (1:1 backing profile for runtime).
+  agentId     String?   @unique
+  agent       Agent?    @relation(fields: [agentId], references: [id], onDelete: SetNull)
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
   @@index([workspaceId])
 }
 
-model BotInstance {
-  id                String    @id @default(cuid())
+/// Durable gamified strategy identity (product: "Agent").
+model Agent {
+  id                String                 @id @default(cuid())
   workspaceId       String
-  workspace         Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace         Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  slug              String
+  displayName       String
+  /// preset | clone | custom
+  origin            String                 @default("custom")
+  activeVersionId   String?                @unique
+  activeVersion     AgentVersion?          @relation("AgentActiveVersion", fields: [activeVersionId], references: [id], onDelete: SetNull)
+  archivedAt        DateTime?
+  versions          AgentVersion[]         @relation("AgentVersions")
+  metricSnapshots   AgentMetricSnapshot[]
+  tradeOutcomes     AgentTradeOutcome[]
+  strategyProfile   StrategyProfile?
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @updatedAt
+
+  @@unique([workspaceId, slug])
+  @@index([workspaceId])
+}
+
+/// Immutable config version for an Agent.
+model AgentVersion {
+  id              String                 @id @default(cuid())
+  agentId         String
+  agent           Agent                  @relation("AgentVersions", fields: [agentId], references: [id], onDelete: Cascade)
+  version         Int
+  configJson      Json
+  configHash      String
+  changeSummary   String?
+  /// user | system | preset
+  createdBy       String                 @default("user")
+  createdAt       DateTime               @default(now())
+  activeForAgent  Agent?                 @relation("AgentActiveVersion")
+  metricSnapshots AgentMetricSnapshot[]
+  tradeOutcomes   AgentTradeOutcome[]
+  botInstances    BotInstance[]
+
+  @@unique([agentId, version])
+  @@index([agentId])
+  @@index([configHash])
+}
+
+/// Rolled aggregates per metricMode × window (never mix modes).
+model AgentMetricSnapshot {
+  id               String        @id @default(cuid())
+  agentId          String
+  agent            Agent         @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  /// Null means agent-level rollup; scopeKey "" vs version id enforces uniqueness.
+  agentVersionId   String?
+  agentVersion     AgentVersion? @relation(fields: [agentVersionId], references: [id], onDelete: Cascade)
+  /// "" for agent-level; otherwise equals agentVersionId
+  scopeKey         String        @default("")
+  /// backtest | paper | shadow | live
+  metricMode       String
+  /// all | 7d | 30d | budget_period
+  window           String
+  hitRate          Float         @default(0)
+  profitUsd        Decimal       @default(0) @db.Decimal(20, 8)
+  profitVolumeUsd  Decimal       @default(0) @db.Decimal(20, 8)
+  tradeCount       Int           @default(0)
+  decisionCount    Int           @default(0)
+  maxDrawdownPct   Float?
+  /// usd | simulated
+  unit             String        @default("usd")
+  score            Float         @default(0)
+  scoreFormulaVersion Int        @default(1)
+  sourceWatermark  DateTime?
+  computedAt       DateTime      @default(now())
+
+  @@unique([agentId, metricMode, window, scopeKey])
+  @@index([agentId, metricMode, window])
+  @@index([metricMode, window, score])
+}
+
+/// Scoring ledger — append-only outcomes used to rebuild snapshots.
+model AgentTradeOutcome {
+  id               String        @id @default(cuid())
+  workspaceId      String
+  workspace        Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  agentId          String
+  agent            Agent         @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  agentVersionId   String
+  agentVersion     AgentVersion  @relation(fields: [agentVersionId], references: [id], onDelete: Cascade)
+  /// backtest | paper | shadow | live
+  metricMode       String
+  symbol           String
+  side             String
+  decisionAt       DateTime
+  resolvedAt       DateTime
+  hit              Boolean
+  pnlUsd           Decimal       @db.Decimal(20, 8)
+  notionalUsd      Decimal       @db.Decimal(20, 8)
+  orderIntentId    String?
+  brokerOrderId    String?
+  simulationRunId  String?
+  botRunId         String?
+  /// Deterministic key for idempotent upserts (hash of provenance + mode).
+  idempotencyKey   String
+  createdAt        DateTime      @default(now())
+
+  @@unique([idempotencyKey])
+  @@index([agentId, metricMode, resolvedAt])
+  @@index([workspaceId, metricMode, resolvedAt])
+  @@index([agentVersionId, metricMode])
+}
+
+model BotInstance {
+  id                String        @id @default(cuid())
+  workspaceId       String
+  workspace         Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   strategyProfileId String?
-  status            String    @default("stopped")
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  agentVersionId    String?
+  agentVersion      AgentVersion? @relation(fields: [agentVersionId], references: [id], onDelete: SetNull)
+  status            String        @default("stopped")
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
   botRuns           BotRun[]
   mindMapCards      MindMapCard[]
 
   @@index([workspaceId])
+  @@index([agentVersionId])
 }
 
 /// V2: one logical “tick” / trace session for mind-map cards (Markov-style run grouping).

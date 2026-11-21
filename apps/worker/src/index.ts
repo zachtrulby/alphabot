@@ -79,7 +79,7 @@ new Worker(
       seed,
     });
     const profileHash = createHash("sha256").update(JSON.stringify(profile)).digest("hex");
-    await prisma.simulationRun.create({
+    const simulation = await prisma.simulationRun.create({
       data: {
         workspaceId,
         profileHash,
@@ -88,6 +88,17 @@ new Worker(
         status: "completed",
       },
     });
+    try {
+      const { recordBacktestMetrics } = await import("./lib/agent-metrics.js");
+      await recordBacktestMetrics(prisma, {
+        workspaceId,
+        strategyProfileId,
+        simulationRunId: simulation.id,
+        metrics,
+      });
+    } catch (err) {
+      console.warn("agent metrics backtest dual-write failed", err);
+    }
     return { metrics, profileHash };
   },
   { connection },
