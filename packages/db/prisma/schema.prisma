@@ -231,6 +231,7 @@ model Agent {
   tradeOutcomes     AgentTradeOutcome[]
   shadowOpenLots    ShadowOpenLot[]
   strategyProfile   StrategyProfile?
+  botRuns           BotRun[]
   createdAt         DateTime               @default(now())
   updatedAt         DateTime               @updatedAt
 
@@ -255,6 +256,7 @@ model AgentVersion {
   tradeOutcomes   AgentTradeOutcome[]
   shadowOpenLots  ShadowOpenLot[]
   botInstances    BotInstance[]
+  botRuns         BotRun[]
 
   @@unique([agentId, version])
   @@index([agentId])
@@ -364,20 +366,27 @@ model BotInstance {
 
 /// V2: one logical “tick” / trace session for mind-map cards (Markov-style run grouping).
 model BotRun {
-  id              String    @id @default(cuid())
+  id              String        @id @default(cuid())
   workspaceId     String
-  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace       Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   botInstanceId   String?
-  botInstance     BotInstance? @relation(fields: [botInstanceId], references: [id], onDelete: SetNull)
+  botInstance     BotInstance?  @relation(fields: [botInstanceId], references: [id], onDelete: SetNull)
+  /// Gamified attribution — durable Agent identity for mind-map / Arena deep links.
+  agentId         String?
+  agent           Agent?        @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  agentVersionId  String?
+  agentVersion    AgentVersion? @relation(fields: [agentVersionId], references: [id], onDelete: SetNull)
   symbol          String?
-  status          String    @default("completed")
+  status          String        @default("completed")
   metaJson        Json?
-  createdAt       DateTime  @default(now())
+  createdAt       DateTime      @default(now())
   completedAt     DateTime?
   cards           MindMapCard[]
   edges           MindMapEdge[]
 
   @@index([workspaceId, createdAt])
+  @@index([workspaceId, agentId, createdAt])
+  @@index([agentVersionId])
 }
 
 model MindMapCard {

@@ -27,12 +27,14 @@ export async function GET(_req: Request, ctx: Ctx) {
       versions: { orderBy: { version: "desc" }, take: 50 },
       strategyProfile: { select: { id: true, isActive: true } },
       metricSnapshots: {
-        where: { scopeKey: "" },
-        orderBy: [{ metricMode: "asc" }, { window: "asc" }],
+        orderBy: [{ metricMode: "asc" }, { window: "asc" }, { scopeKey: "asc" }],
       },
     },
   });
   if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  const agentMetrics = agent.metricSnapshots.filter((s) => s.scopeKey === "");
+  const versionMetrics = agent.metricSnapshots.filter((s) => s.scopeKey !== "");
 
   return NextResponse.json({
     id: agent.id,
@@ -44,7 +46,8 @@ export async function GET(_req: Request, ctx: Ctx) {
     strategyProfileId: agent.strategyProfile?.id ?? null,
     isActive: Boolean(agent.strategyProfile?.isActive),
     versions: agent.versions.map(serializeVersion),
-    metrics: agent.metricSnapshots.map(serializeSnapshot),
+    metrics: agentMetrics.map(serializeSnapshot),
+    versionMetrics: versionMetrics.map(serializeSnapshot),
     createdAt: agent.createdAt.toISOString(),
     updatedAt: agent.updatedAt.toISOString(),
   });

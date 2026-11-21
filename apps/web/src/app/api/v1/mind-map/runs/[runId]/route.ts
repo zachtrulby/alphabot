@@ -14,6 +14,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ runId: string 
     include: {
       cards: { orderBy: { createdAt: "asc" } },
       edges: true,
+      agent: { select: { id: true, displayName: true, slug: true } },
+      agentVersion: { select: { id: true, version: true } },
     },
   });
 
@@ -28,6 +30,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ runId: string 
       completedAt: run.completedAt,
       metaJson: run.metaJson,
       botInstanceId: run.botInstanceId,
+      agentId: run.agentId,
+      agentVersionId: run.agentVersionId,
+      agentDisplayName: run.agent?.displayName ?? null,
+      agentSlug: run.agent?.slug ?? null,
+      version: run.agentVersion?.version ?? null,
     },
     cards: run.cards.map((c) => ({
       id: c.id,

@@ -155,6 +155,18 @@ export const agentTradeOutcomeSchema = z.object({
 });
 export type AgentTradeOutcome = z.infer<typeof agentTradeOutcomeSchema>;
 
+/**
+ * Mind-map / BotRun attribution contract (P1 schema+API; P2 canvas consumes).
+ * Prefer FKs on BotRun; metaJson mirrors for older clients.
+ */
+export const botRunAttributionSchema = z.object({
+  agentId: z.string().min(1).nullable(),
+  agentVersionId: z.string().min(1).nullable(),
+  agentDisplayName: z.string().min(1).optional(),
+  version: z.number().int().positive().optional(),
+});
+export type BotRunAttribution = z.infer<typeof botRunAttributionSchema>;
+
 export type ScoreInput = {
   hitRate: number;
   profitVolumeUsd: number;

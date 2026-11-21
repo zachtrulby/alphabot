@@ -18,15 +18,35 @@ export class CardChain {
 
   static async start(
     prisma: PrismaClient,
-    input: { workspaceId: string; botInstanceId: string | null; symbol: string | null; meta?: Prisma.InputJsonValue },
+    input: {
+      workspaceId: string;
+      botInstanceId: string | null;
+      symbol: string | null;
+      agentId?: string | null;
+      agentVersionId?: string | null;
+      meta?: Prisma.InputJsonValue;
+    },
   ): Promise<CardChain> {
+    const baseMeta =
+      input.meta && typeof input.meta === "object" && !Array.isArray(input.meta)
+        ? (input.meta as Record<string, unknown>)
+        : {};
+    const metaJson = {
+      engine: "signal-tick-v2",
+      schemaVersion: 2,
+      ...baseMeta,
+      ...(input.agentId ? { agentId: input.agentId } : {}),
+      ...(input.agentVersionId ? { agentVersionId: input.agentVersionId } : {}),
+    } as Prisma.InputJsonValue;
     const run = await prisma.botRun.create({
       data: {
         workspaceId: input.workspaceId,
         botInstanceId: input.botInstanceId,
+        agentId: input.agentId ?? null,
+        agentVersionId: input.agentVersionId ?? null,
         symbol: input.symbol,
         status: "running",
-        metaJson: input.meta ?? { engine: "signal-tick-v2", schemaVersion: 2 },
+        metaJson,
       },
     });
     return new CardChain(prisma, run.id, input.workspaceId, input.botInstanceId, null);

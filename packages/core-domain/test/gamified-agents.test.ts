@@ -5,6 +5,7 @@ import {
   SCORE_FORMULA_VERSION,
   assertMetricModeForBotMode,
   botModeToMetricMode,
+  botRunAttributionSchema,
   computeAgentScore,
   computeCareerScore,
   computeHitRate,
@@ -70,6 +71,18 @@ test("career score uses fixed weights", () => {
   const s = computeCareerScore({ backtest: 100, paper: 100, shadow: 100, live: 100 });
   assert.equal(s, 100);
   assert.ok(computeCareerScore({ live: 100 }) > computeCareerScore({ backtest: 100 }));
+});
+
+test("botRunAttributionSchema is the mind-map agent contract", () => {
+  const attributed = botRunAttributionSchema.parse({
+    agentId: "agent_1",
+    agentVersionId: "ver_1",
+    agentDisplayName: "Balanced",
+    version: 2,
+  });
+  assert.equal(attributed.version, 2);
+  const empty = botRunAttributionSchema.parse({ agentId: null, agentVersionId: null });
+  assert.equal(empty.agentId, null);
 });
 
 test("API body schemas accept presets-shaped config", () => {
