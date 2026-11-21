@@ -1,0 +1,99 @@
+# Run from repository root:
+#   cp .env.example .env   # set ENCRYPTION_KEY, AUTH_SECRET, SIDECAR_TOKEN, NEXTAUTH_URL=http://localhost:3000
+#   docker compose --env-file .env -f infra/docker-compose.yml up --build     (or: npm run docker:up)
+#
+# Shell with npm (debug): docker compose --env-file .env -f infra/docker-compose.yml run --rm web sh
+#   then: cd /app && npm exec prisma studio -- --schema=packages/db/prisma/schema.prisma
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: alphabot
+      POSTGRES_PASSWORD: alphabot
+      POSTGRES_DB: alphabot
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U alphabot -d alphabot"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  # Python broker sidecar (Webull SDK). No published port: reachable only on the internal network.
+  # Tokens live in tmpfs; the durable copy is encrypted in Postgres.
+  broker-sidecar:
+    build:
+      context: ../services/broker-sidecar
+    environment:
+      SIDECAR_TOKEN: ${SIDECAR_TOKEN:?set SIDECAR_TOKEN in .env}
+      SIDECAR_RATE_CAPACITY: ${SIDECAR_RATE_CAPACITY:-2}
+      SIDECAR_RATE_PER_SEC: ${SIDECAR_RATE_PER_SEC:-1}
+    tmpfs:
+      - /tmp/alphabot-tokens:uid=1000,mode=0700
+    networks:
+      - internal
+      - egress
+
+  web:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: postgresql://alphabot:alphabot@postgres:5432/alphabot
+      REDIS_URL: redis://redis:6379
+      SIDECAR_URL: http://broker-sidecar:8090
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      broker-sidecar:
+        condition: service_started
+    networks:
+      - default
+      - internal
+    command: ["/app/docker/entrypoint-web.sh"]
+
+  worker:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: postgresql://alphabot:alphabot@postgres:5432/alphabot
+      REDIS_URL: redis://redis:6379
+      SIDECAR_URL: http://broker-sidecar:8090
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      broker-sidecar:
+        condition: service_started
+    networks:
+      - default
+      - internal
+    command: ["/app/docker/entrypoint-worker.sh"]
+
+networks:
+  default:
+  internal:
+    internal: true
+  # The sidecar needs outbound access to Webull; it is attached to no network the host can reach.
+  egress:
+
+volumes:
+  pgdata:

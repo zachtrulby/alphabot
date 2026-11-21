@@ -1,0 +1,169 @@
+import type { PrismaClient } from "@alphabot/db";
+import {
+  computeBotBook,
+  isLiveMode,
+  riskProfileSchema,
+  usEquityMarketClock,
+  type BotBook,
+  type BotMode,
+  type PolicyContext,
+} from "@alphabot/core-domain";
+import type { BrokerPosition, CashBalances } from "@alphabot/venues";
+import type { ActiveBroker } from "./connections.js";
+
+export const OPEN_ORDER_STATUSES = ["submitting", "submitted", "partially_filled", "unknown"];
+export const NO_NEW_BUYS_MINUTES_BEFORE_CLOSE = 15;
+
+type Workspace = {
+  id: string;
+  userId: string;
+  botMode: string;
+  tradingBudgetUsd: unknown;
+  lossLimitUsd: unknown;
+  budgetStartedAt: Date | null;
+  riskProfile: unknown;
+  liveTradingEnabled: boolean;
+};
+
+export type LiveState = {
+  cash: CashBalances;
+  brokerPositions: BrokerPosition[];
+  book: BotBook;
+  /** Budget after novice first-live-week halving. */
+  effectiveBudgetUsd: number | null;
+  budgetNote: string | null;
+};
+
+/** Reads balances/positions from the broker and the bot's own fills from Postgres. */
+export async function loadLiveState(
+  prisma: PrismaClient,
+  ws: Workspace,
+  active: ActiveBroker,
+  prices: Record<string, number> = {},
+): Promise<LiveState> {
+  const [cash, brokerPositions] = await Promise.all([active.broker.getCashBalances(), active.broker.getPositions()]);
+  const orders = await prisma.brokerOrder.findMany({
+    where: {
+      workspaceId: ws.id,
+      venueConnectionId: active.connectionId,
+      ...(ws.budgetStartedAt ? { createdAt: { gte: ws.budgetStartedAt } } : {}),
+    },
+  });
+  const fills = orders
+    .filter((o) => Number(o.filledQuantity) > 0 && o.avgFillPrice != null)
+    .map((o) => ({
+      symbol: o.symbol,
+      side: o.side as "buy" | "sell",
+      quantity: Number(o.filledQuantity),
+      price: Number(o.avgFillPrice),
+      feesUsd: Number(o.feesUsd ?? 0),
+      at: (o.closedAt ?? o.updatedAt).getTime(),
+    }));
+  const openBuys = orders
+    .filter((o) => o.side === "buy" && OPEN_ORDER_STATUSES.includes(o.status))
+    .map((o) => ({
+      symbol: o.symbol,
+      remainingQuantity: Number(o.quantity) - Number(o.filledQuantity),
+      limitPrice: Number(o.limitPrice ?? 0),
+    }));
+  const book = computeBotBook({ fills, brokerPositions, openBuys, prices });
+
+  await prisma.brokerAccountState.upsert({
+    where: { venueConnectionId: active.connectionId },
+    create: {
+      workspaceId: ws.id,
+      venueConnectionId: active.connectionId,
+      settledCashUsd: cash.settledCashUsd,
+      unsettledCashUsd: cash.unsettledCashUsd,
+      frozenCashUsd: cash.frozenCashUsd,
+      positionsJson: brokerPositions,
+    },
+    update: {
+      settledCashUsd: cash.settledCashUsd,
+      unsettledCashUsd: cash.unsettledCashUsd,
+      frozenCashUsd: cash.frozenCashUsd,
+      positionsJson: brokerPositions,
+      refreshedAt: new Date(),
+    },
+  });
+
+  const { budget, note } = effectiveBudget(ws, active);
+  return { cash, brokerPositions, book, effectiveBudgetUsd: budget, budgetNote: note };
+}
+
+/** Novices trade half the budget during their first live week (WEBULL_PLAN 8.1). */
+export function effectiveBudget(ws: Workspace, active: ActiveBroker | null): { budget: number | null; note: string | null } {
+  const raw = ws.tradingBudgetUsd == null ? null : Number(ws.tradingBudgetUsd);
+  if (raw == null || !active || active.environment !== "live") return { budget: raw, note: null };
+  const rp = riskProfileSchema.safeParse(ws.riskProfile);
+  const weekMs = 7 * 86_400_000;
+  if (rp.success && rp.data.level === "novice" && Date.now() - active.createdAt.getTime() < weekMs) {
+    return { budget: raw * 0.5, note: "Novice first live week: half budget" };
+  }
+  return { budget: raw, note: null };
+}
+
+export async function ordersToday(prisma: PrismaClient, workspaceId: string): Promise<number> {
+  const startOfDay = new Date();
+  startOfDay.setHours(0, 0, 0, 0);
+  return prisma.orderIntent.count({
+    where: { workspaceId, createdAt: { gte: startOfDay }, status: { notIn: ["rejected"] } },
+  });
+}
+
+export async function buildPolicyContext(
+  prisma: PrismaClient,
+  input: {
+    ws: Workspace;
+    killSwitch: boolean;
+    active: ActiveBroker | null;
+    live: LiveState | null;
+    symbol: string;
+    price: number | null;
+    paperDeployedUsd?: number;
+    excludeIntentId?: string;
+  },
+): Promise<PolicyContext> {
+  const mode = input.ws.botMode as BotMode;
+  const clock = usEquityMarketClock();
+  const count = await ordersToday(prisma, input.ws.id);
+  const base: PolicyContext = {
+    killSwitch: input.killSwitch,
+    mode,
+    ordersToday: Math.max(0, count - (input.excludeIntentId ? 1 : 0)),
+    currentDrawdownPct: 0,
+    openNotionalUsd: input.paperDeployedUsd ?? 0,
+  };
+  if (!isLiveMode(mode) && mode !== "live_shadow") {
+    const budget = input.ws.tradingBudgetUsd == null ? null : Number(input.ws.tradingBudgetUsd);
+    return budget == null ? base : { ...base, budget: { tradingBudgetUsd: budget, deployedCapitalUsd: input.paperDeployedUsd ?? 0 } };
+  }
+
+  const ctx: PolicyContext = {
+    ...base,
+    broker: {
+      configured: input.active !== null && input.live !== null,
+      liveTradingEnabled: input.ws.liveTradingEnabled,
+    },
+    market: {
+      isOpen: clock.isOpen,
+      minutesToClose: clock.minutesToClose,
+      noNewBuysMinutesBeforeClose: NO_NEW_BUYS_MINUTES_BEFORE_CLOSE,
+    },
+  };
+  if (!input.live) return ctx;
+
+  const { book, cash, effectiveBudgetUsd } = input.live;
+  const held = book.positions.find((p) => p.symbol === input.symbol);
+  const lossLimit = input.ws.lossLimitUsd == null ? null : Number(input.ws.lossLimitUsd);
+  const budgetForDrawdown = effectiveBudgetUsd ?? 0;
+  return {
+    ...ctx,
+    openNotionalUsd: book.deployedCapitalUsd,
+    currentDrawdownPct: budgetForDrawdown > 0 ? Math.max(0, (-book.pnlUsd / budgetForDrawdown) * 100) : 0,
+    budget: { tradingBudgetUsd: effectiveBudgetUsd, deployedCapitalUsd: book.deployedCapitalUsd },
+    cash: { settledCashUsd: cash.settledCashUsd, frozenCashUsd: cash.frozenCashUsd },
+    lossLimit: { lossLimitUsd: lossLimit, pnlSinceBudgetStartUsd: book.pnlUsd },
+    heldNotionalUsd: held ? held.quantity * (input.price ?? held.avgCost) : 0,
+  };
+}

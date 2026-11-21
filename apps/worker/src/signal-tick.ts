@@ -1,0 +1,268 @@
+import type { PrismaClient } from "@alphabot/db";
+import {
+  evaluateOrderIntent,
+  isLiveMode,
+  recommendLossLimit,
+  riskProfileSchema,
+  strategyProfileSchema,
+  usEquityMarketClock,
+  type BotMode,
+  type StrategyProfile,
+} from "@alphabot/core-domain";
+import { computeSignal, estimateDayRisk95 } from "@alphabot/quant";
+import { checkQuote, quoteAgeMs, quoteMid, quoteSpreadBps, type MarketDataPort } from "@alphabot/venues";
+import type { Queue } from "bullmq";
+import { CardChain, json } from "./lib/cards.js";
+import { getActiveBroker, getMarketData } from "./lib/connections.js";
+import { buildPolicyContext, loadLiveState, type LiveState } from "./lib/state.js";
+import { MAX_QUOTE_AGE_MS, MAX_SPREAD_BPS, getQuote, type SignalMeta } from "./execution.js";
+
+export type SignalTickInput = { workspaceId: string; botInstanceId?: string | null; symbol?: string | null };
+
+export async function processSignalTick(prisma: PrismaClient, executionQueue: Queue, input: SignalTickInput) {
+  const ws = await prisma.workspace.findUnique({ where: { id: input.workspaceId } });
+  if (!ws) return { skipped: "no_workspace" };
+  const user = await prisma.user.findUnique({ where: { id: ws.userId } });
+  const botInstanceId = await ensureBotInstance(prisma, ws.id, input.botInstanceId ?? null);
+  const mode = ws.botMode as BotMode;
+  const profileRow = await prisma.strategyProfile.findFirst({ where: { workspaceId: ws.id, isActive: true } });
+
+  if (!profileRow) {
+    const chain = await CardChain.start(prisma, { workspaceId: ws.id, botInstanceId, symbol: null });
+    await chain.add("ErrorOrReject", "No active strategy", "Pick and activate a strategy profile so the bot knows what to trade.", json({}));
+    await chain.finish("rejected");
+    return { skipped: "no_profile" };
+  }
+  const profile = strategyProfileSchema.parse(profileRow.configJson);
+  const usesBroker = isLiveMode(mode) || mode === "live_shadow";
+  const active = usesBroker ? await getActiveBroker(prisma, ws.id) : null;
+  const md = await getMarketData(prisma, ws.id, { broker: active?.broker, allowMock: !usesBroker });
+
+  let live: LiveState | null = null;
+  let liveError: string | null = null;
+  if (active) {
+    try {
+      live = await loadLiveState(prisma, ws, active);
+    } catch (e) {
+      liveError = (e as Error).message;
+    }
+  }
+
+  const symbols = input.symbol ? [input.symbol] : profile.symbols;
+  const results = [];
+  for (const [i, symbol] of symbols.entries()) {
+    results.push(
+      await tickSymbol(prisma, executionQueue, {
+        ws,
+        killSwitch: user?.killSwitch ?? false,
+        botInstanceId,
+        profile,
+        symbol,
+        md,
+        active,
+        live,
+        liveError,
+        withRisk: i === 0,
+      }),
+    );
+  }
+  return { mode, symbols: results };
+}
+
+async function tickSymbol(
+  prisma: PrismaClient,
+  executionQueue: Queue,
+  c: {
+    ws: NonNullable<Awaited<ReturnType<PrismaClient["workspace"]["findUnique"]>>>;
+    killSwitch: boolean;
+    botInstanceId: string;
+    profile: StrategyProfile;
+    symbol: string;
+    md: MarketDataPort | null;
+    active: Awaited<ReturnType<typeof getActiveBroker>>;
+    live: LiveState | null;
+    liveError: string | null;
+    withRisk: boolean;
+  },
+) {
+  const { ws, profile, symbol, md, live } = c;
+  const mode = ws.botMode as BotMode;
+  const chain = await CardChain.start(prisma, {
+    workspaceId: ws.id,
+    botInstanceId: c.botInstanceId,
+    symbol,
+    meta: { engine: "signal-tick-v2", mode, profile: profile.name, schemaVersion: 2 },
+  });
+  const stop = async (title: string, detail: string, payload: unknown = {}) => {
+    await chain.add("ErrorOrReject", title, detail, json(payload));
+    await chain.finish("rejected");
+    return { symbol, action: "none", reason: title };
+  };
+
+  if (!md) return stop("No market data", "Connect a market-data feed (Alpaca, Tiingo or Finnhub) in the Webull setup wizard.");
+  if (c.liveError) return stop("Broker unavailable", c.liveError);
+
+  // 1. Market snapshot
+  let quote;
+  let samples;
+  try {
+    ({ quote, samples } = await getQuote(md, symbol));
+  } catch (e) {
+    return stop(`No quote · ${symbol}`, (e as Error).message);
+  }
+  const guard = checkQuote(quote, { maxQuoteAgeMs: MAX_QUOTE_AGE_MS, maxSpreadBps: MAX_SPREAD_BPS, hasBidAsk: md.hasBidAsk });
+  const clock = usEquityMarketClock();
+  await chain.add(
+    "MarketSnapshot",
+    `${symbol} ${quote.bid.toFixed(2)} × ${quote.ask.toFixed(2)}`,
+    `${quote.source} · ${quoteAgeMs(quote)} ms old · spread ${quoteSpreadBps(quote).toFixed(1)} bps · market ${clock.isOpen ? `open (${clock.minutesToClose} min to close)` : "closed"}${guard.ok ? "" : ` · ${guard.detail}`}`,
+    json({ quote, samples, guard, clock }),
+  );
+
+  // 2. Features across horizons
+  let bars1h, bars24h;
+  try {
+    [bars1h, bars24h] = await Promise.all([md.getBars(symbol, "1h", 120), md.getBars(symbol, "24h", 40)]);
+  } catch (e) {
+    return stop(`No bars · ${symbol}`, (e as Error).message);
+  }
+  const closes1h = bars1h.map((b) => b.close);
+  const closes24h = bars24h.map((b) => b.close);
+  const sentiment = await prisma.sentimentSnapshot.findFirst({ where: { workspaceId: ws.id, symbol }, orderBy: { ts: "desc" } });
+  const holding = live
+    ? (live.book.positions.find((p) => p.symbol === symbol)?.quantity ?? 0) > 0
+    : await paperHolding(prisma, ws.id, symbol);
+  const sig = computeSignal({
+    closes1h,
+    closes24h,
+    holding,
+    entryK: profile.stdDevEntryMultiplier,
+    sentiment: sentiment ? { score: sentiment.score, weight: profile.sentimentWeight } : undefined,
+  });
+  await chain.add(
+    "FeatureVector",
+    `σ-bands · z1h ${sig.z1h.toFixed(2)} · z24h ${sig.z24h.toFixed(2)}`,
+    `${closes1h.length} hourly and ${closes24h.length} daily bars. Entry when 1h price is ${profile.stdDevEntryMultiplier}σ below its 20-bar mean.`,
+    json({ z1h: sig.z1h, z24h: sig.z24h, sigma1h: sig.sigma1h, bars1h: closes1h.length, bars24h: closes24h.length, sentiment: sentiment?.score ?? null }),
+  );
+
+  // 3. Monte Carlo risk of a fully deployed budget
+  const budget = live?.effectiveBudgetUsd ?? (ws.tradingBudgetUsd != null ? Number(ws.tradingBudgetUsd) : profile.maxNotionalUsd);
+  const risk = estimateDayRisk95({ closes: closes1h, barsPerDay: 7, paths: profile.monteCarloPaths, seed: profile.rngSeed });
+  await chain.add(
+    "MonteCarloSummary",
+    `95% one-day loss ≈ ${(risk.fraction * 100).toFixed(2)}% ($${(risk.fraction * budget).toFixed(2)} on $${budget.toFixed(0)})`,
+    `${risk.paths} bootstrap paths from ${risk.sampleSize} hourly returns. Mean day ${(risk.meanReturn * 100).toFixed(3)}%.`,
+    json(risk),
+  );
+  if (c.withRisk) await maybeRiskRecommendation(prisma, chain, ws, budget, risk.fraction * budget);
+
+  // 4. Signal
+  await chain.add("Signal", `${sig.action.toUpperCase()}${sig.action === "hold" ? "" : ` · ${sig.urgency} urgency`}`, sig.reason, json(sig));
+  if (sig.action === "hold") {
+    await chain.finish("completed");
+    return { symbol, action: "hold", reason: sig.reason };
+  }
+
+  const open = await prisma.orderIntent.findFirst({
+    where: { workspaceId: ws.id, symbol, status: { in: ["pending", "working"] } },
+  });
+  if (open) {
+    await chain.add("PolicyDecision", "Already working an order", `Intent ${open.id} for ${symbol} is still open.`, json({ openIntentId: open.id }));
+    await chain.finish("completed");
+    return { symbol, action: "skip_open", reason: "open intent" };
+  }
+
+  // 5. Pre-trade policy with the intended notional (execution re-checks against fresh broker state)
+  const held = live?.book.positions.find((p) => p.symbol === symbol);
+  const notional =
+    sig.action === "buy"
+      ? Math.max(0, Math.min(profile.maxNotionalUsd, budget - (live?.book.deployedCapitalUsd ?? 0)))
+      : (held?.quantity ?? 0) * quoteMid(quote);
+  const ctx = await buildPolicyContext(prisma, {
+    ws,
+    killSwitch: c.killSwitch,
+    active: c.active,
+    live,
+    symbol,
+    price: quoteMid(quote),
+    paperDeployedUsd: live ? undefined : await paperDeployed(prisma, ws.id),
+  });
+  const decision = evaluateOrderIntent({ symbol, side: sig.action, notionalUsd: notional }, profile, ctx);
+  await chain.add(
+    "PolicyDecision",
+    decision.ok ? "Pre-trade policy: pass" : `Pre-trade policy: blocked (${decision.code})`,
+    decision.ok ? `${decision.checks.length} checks passed for up to $${notional.toFixed(2)}.` : decision.reason,
+    json({ ...decision, notionalUsd: notional }),
+  );
+  if (!decision.ok) {
+    // Shadow mode records the full decision so the user can see what the bot would have done.
+    await chain.finish("rejected");
+    return { symbol, action: sig.action, blocked: decision.code };
+  }
+
+  const signal: SignalMeta = { expectedEdgeBps: sig.expectedEdgeBps, sigma1h: sig.sigma1h, refMid: quoteMid(quote), reason: sig.reason };
+  const intent = await prisma.orderIntent.create({
+    data: {
+      workspaceId: ws.id,
+      symbol,
+      side: sig.action,
+      notionalUsd: notional,
+      status: "pending",
+      urgency: sig.urgency,
+      botRunId: chain.runId,
+      sizingJson: json({ signal }),
+    },
+  });
+  await chain.finish("working");
+  await executionQueue.add("execute", { orderIntentId: intent.id }, { jobId: `${intent.id}-a1` });
+  return { symbol, action: sig.action, intentId: intent.id };
+}
+
+async function ensureBotInstance(prisma: PrismaClient, workspaceId: string, botInstanceId: string | null): Promise<string> {
+  if (botInstanceId) return botInstanceId;
+  const existing = await prisma.botInstance.findFirst({ where: { workspaceId }, orderBy: { createdAt: "asc" } });
+  if (existing) return existing.id;
+  return (await prisma.botInstance.create({ data: { workspaceId, status: "stopped" } })).id;
+}
+
+type PaperPos = { symbol: string; qty: number; avgPx: number };
+
+async function paperPositions(prisma: PrismaClient, workspaceId: string): Promise<PaperPos[]> {
+  const p = await prisma.paperPortfolio.findUnique({ where: { workspaceId } });
+  return (p?.positions as PaperPos[] | null) ?? [];
+}
+
+async function paperHolding(prisma: PrismaClient, workspaceId: string, symbol: string): Promise<boolean> {
+  return (await paperPositions(prisma, workspaceId)).some((p) => p.symbol === symbol && p.qty > 0);
+}
+
+async function paperDeployed(prisma: PrismaClient, workspaceId: string): Promise<number> {
+  return (await paperPositions(prisma, workspaceId)).reduce((a, p) => a + p.qty * p.avgPx, 0);
+}
+
+/** Weekly (or first) loss-limit guidance as a card; suggestions are never applied automatically. */
+async function maybeRiskRecommendation(
+  prisma: PrismaClient,
+  chain: CardChain,
+  ws: { id: string; riskProfile: unknown; lossLimitUsd: unknown },
+  budget: number,
+  dayRisk95Usd: number,
+) {
+  const rp = riskProfileSchema.safeParse(ws.riskProfile);
+  if (!rp.success) return;
+  const last = await prisma.mindMapCard.findFirst({
+    where: { workspaceId: ws.id, cardType: "RiskRecommendation" },
+    orderBy: { createdAt: "desc" },
+  });
+  if (last && Date.now() - last.createdAt.getTime() < 7 * 86_400_000) return;
+  const rec = recommendLossLimit({ profile: rp.data, budgetUsd: budget, dayRisk95Usd });
+  const current = ws.lossLimitUsd == null ? null : Number(ws.lossLimitUsd);
+  await chain.add(
+    "RiskRecommendation",
+    `Recommended loss limit: $${rec.recommendedUsd}${current != null ? ` (yours: $${current})` : ""}`,
+    rec.reasons.join(" "),
+    json({ ...rec, currentLossLimitUsd: current }),
+    { edgeKind: "performance_link", edgeLabel: "informs" },
+  );
+}

@@ -1,0 +1,62 @@
+{
+  "Bar": [
+    "close",
+    "high",
+    "low",
+    "open",
+    "ts",
+    "volume"
+  ],
+  "BrokerAccount": [
+    "accountId",
+    "accountType",
+    "currency",
+    "label"
+  ],
+  "BrokerOrder": [
+    "avgFillPrice",
+    "brokerOrderId",
+    "clientOrderId",
+    "feesUsd",
+    "filledQuantity",
+    "limitPrice",
+    "quantity",
+    "rejectReason",
+    "side",
+    "status",
+    "symbol",
+    "updatedAt"
+  ],
+  "BrokerOrderRequest": [
+    "clientOrderId",
+    "limitPrice",
+    "orderType",
+    "session",
+    "side",
+    "sizing",
+    "symbol",
+    "timeInForce"
+  ],
+  "BrokerPosition": [
+    "avgCost",
+    "lastPrice",
+    "quantity",
+    "symbol"
+  ],
+  "CashBalances": [
+    "frozenCashUsd",
+    "settledCashUsd",
+    "unsettledCashUsd"
+  ],
+  "Quote": [
+    "ask",
+    "askSize",
+    "bid",
+    "bidSize",
+    "exchangeTs",
+    "last",
+    "receivedTs",
+    "source",
+    "symbol"
+  ]
+}

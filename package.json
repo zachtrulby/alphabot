@@ -1,0 +1,27 @@
+{
+  "name": "alphabot",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @alphabot/core-domain && npm run build -w @alphabot/db && npm run build -w @alphabot/quant && npm run build -w @alphabot/venues && npm run build -w @alphabot/mcp-server && npm run build -w worker && npm run build -w web",
+    "dev": "concurrently -n web,worker -c blue,magenta \"npm run dev -w web\" \"npm run dev -w worker\"",
+    "mcp": "npm run start -w @alphabot/mcp-server",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "npm run build -w @alphabot/core-domain && npm run test --workspaces --if-present",
+    "db:generate": "npm run prisma -w @alphabot/db -- generate",
+    "db:push": "npm run prisma -w @alphabot/db -- db push",
+    "db:migrate": "npm run prisma -w @alphabot/db -- migrate dev",
+    "db:studio": "npm run prisma -w @alphabot/db -- studio",
+    "docker:up": "docker compose --env-file .env -f infra/docker-compose.yml up --build",
+    "docker:down": "docker compose --env-file .env -f infra/docker-compose.yml down",
+    "docker:sh": "docker compose --env-file .env -f infra/docker-compose.yml run --rm --entrypoint sh web",
+    "live-beta": "docker compose --env-file .env -f infra/docker-compose.yml exec worker node apps/worker/dist/cli/live-beta.js"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "typescript": "^5.7.3"
+  }
+}

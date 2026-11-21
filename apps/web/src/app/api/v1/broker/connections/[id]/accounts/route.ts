@@ -1,0 +1,62 @@
+import { auth } from "@/auth";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { brokerPayloadSchema, decryptSecret, encryptSecret } from "@alphabot/core-domain";
+import { SidecarBroker } from "@alphabot/venues";
+import { prisma } from "@/lib/prisma";
+import { getWorkspaceForUser } from "@/lib/workspace";
+import { brokerFor, encryptionKeyOrThrow, findBrokerConnection } from "@/lib/broker";
+
+export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const session = await auth();
+  if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { id } = await ctx.params;
+  const ws = await getWorkspaceForUser(session.user.id);
+  const vc = await findBrokerConnection(ws.id, id);
+  if (!vc) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  try {
+    const accounts = await brokerFor(vc).listAccounts();
+    return NextResponse.json({
+      accounts: accounts.map((a) => ({ ...a, eligible: a.accountType.toLowerCase() === "cash" })),
+    });
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 502 });
+  }
+}
+
+const postSchema = z.object({ accountId: z.string().min(1) });
+
+/** Binds the connection to one cash account (margin accounts are out of scope for the beta). */
+export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const session = await auth();
+  if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const parsed = postSchema.safeParse(await req.json().catch(() => ({})));
+  if (!parsed.success) return NextResponse.json({ error: "Invalid body" }, { status: 400 });
+  const { id } = await ctx.params;
+  const ws = await getWorkspaceForUser(session.user.id);
+  const vc = await findBrokerConnection(ws.id, id);
+  if (!vc) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  try {
+    const accounts = await brokerFor(vc).listAccounts();
+    const account = accounts.find((a) => a.accountId === parsed.data.accountId);
+    if (!account) return NextResponse.json({ error: "Account not found on this connection" }, { status: 404 });
+    if (account.accountType.toLowerCase() !== "cash") {
+      return NextResponse.json({ error: `Only cash accounts are supported (this one is ${account.accountType}).` }, { status: 409 });
+    }
+    const key = encryptionKeyOrThrow();
+    const payload = brokerPayloadSchema.parse(JSON.parse(decryptSecret(vc.encryptedPayload, key)));
+    const updated = await prisma.venueConnection.update({
+      where: { id: vc.id },
+      data: {
+        encryptedPayload: encryptSecret(JSON.stringify({ ...payload, accountId: account.accountId }), key),
+        statusDetail: `Account ${account.label ?? account.accountId}`,
+      },
+    });
+    const port = brokerFor(updated);
+    if (port instanceof SidecarBroker) await port.register();
+    return NextResponse.json({ ok: true, accountId: account.accountId });
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 502 });
+  }
+}

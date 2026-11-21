@@ -1,0 +1,381 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  emailVerified DateTime?
+  passwordHash  String?
+  name          String?
+  killSwitch    Boolean   @default(false)
+  image         String?
+  accounts      Account[]
+  sessions      Session[]
+  workspace     Workspace?
+  auditEvents   AuditEvent[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Workspace {
+  id                          String             @id @default(cuid())
+  userId                      String             @unique
+  user                        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  botMode                     String             @default("paper")
+  /// V2: optional hard cap for autonomous trading (USD); null = rely on StrategyProfile only
+  tradingBudgetUsd            Decimal?           @db.Decimal(20, 8)
+  /// Deployed capital (cost basis of open positions + pending buys), recomputed by the reconciler.
+  tradingBudgetConsumedUsd    Decimal            @default(0) @db.Decimal(20, 8)
+  budgetStartedAt             DateTime?
+  lossLimitUsd                Decimal?           @db.Decimal(20, 8)
+  /// Realized + unrealized PnL since budgetStartedAt, recomputed by the reconciler.
+  pnlSinceBudgetStartUsd      Decimal            @default(0) @db.Decimal(20, 8)
+  /// { level: "novice" | "intermediate" | "experienced", tolerance, answers, completedAt }
+  riskProfile                 Json?
+  fractionalEnabled           Boolean            @default(false)
+  /// Live-beta gate: only an operator can enable it (see apps/worker/src/cli/live-beta.ts).
+  liveTradingEnabled          Boolean            @default(false)
+  venueConnections            VenueConnection[]
+  brokerOrders                BrokerOrder[]
+  brokerAccountStates         BrokerAccountState[]
+  marketDataSamples           MarketDataSample[]
+  strategyProfiles            StrategyProfile[]
+  botInstances                BotInstance[]
+  simulationRuns              SimulationRun[]
+  paperPortfolio              PaperPortfolio?
+  orderIntents                OrderIntent[]
+  ohlcvBars                   OhlcvBar[]
+  sentimentSnapshots          SentimentSnapshot[]
+  featureFlags                FeatureFlag[]
+  botRuns                     BotRun[]
+  mindMapCards                MindMapCard[]
+  mindMapEdges                MindMapEdge[]
+  createdAt                   DateTime           @default(now())
+  updatedAt                   DateTime           @updatedAt
+}
+
+model VenueConnection {
+  id                String    @id @default(cuid())
+  workspaceId       String
+  workspace         Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  venueKind         String
+  label             String
+  encryptedPayload  String    @db.Text
+  /// Which implementation serves this connection, e.g. "sidecar" or a future native adapter.
+  adapter           String    @default("default")
+  /// "sandbox" | "live" for brokers; null for venues without environments.
+  environment       String?
+  /// "pending" | "validated" | "error" | "revoked"
+  status            String    @default("pending")
+  statusDetail      String?
+  /// Broker 2FA access token, encrypted; survives sidecar restarts.
+  encryptedSessionToken String? @db.Text
+  /// Set when the sandbox place-and-cancel test order succeeded.
+  tradeTestPassedAt DateTime?
+  lastValidatedAt   DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  brokerOrders      BrokerOrder[]
+  accountState      BrokerAccountState?
+
+  @@index([workspaceId])
+}
+
+/// Latest reconciled broker balances and positions for one connection.
+model BrokerAccountState {
+  id                String          @id @default(cuid())
+  workspaceId       String
+  workspace         Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  venueConnectionId String          @unique
+  venueConnection   VenueConnection @relation(fields: [venueConnectionId], references: [id], onDelete: Cascade)
+  settledCashUsd    Decimal         @db.Decimal(20, 8)
+  unsettledCashUsd  Decimal         @db.Decimal(20, 8)
+  frozenCashUsd     Decimal         @db.Decimal(20, 8)
+  /// [{ symbol, quantity, avgCost, lastPrice? }]
+  positionsJson     Json            @default("[]")
+  refreshedAt       DateTime        @default(now())
+
+  @@index([workspaceId])
+}
+
+/// One submission to a broker. Re-pricing an intent creates a new row with a new clientOrderId.
+model BrokerOrder {
+  /// Also the broker client_order_id (cuid, 25 chars).
+  id                String          @id @default(cuid())
+  workspaceId       String
+  workspace         Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  orderIntentId     String
+  orderIntent       OrderIntent     @relation(fields: [orderIntentId], references: [id], onDelete: Cascade)
+  venueConnectionId String
+  venueConnection   VenueConnection @relation(fields: [venueConnectionId], references: [id], onDelete: Cascade)
+  attempt           Int             @default(1)
+  brokerOrderId     String?
+  /// "submitting" | "submitted" | "partially_filled" | "filled" | "cancelled" | "rejected" | "unknown"
+  status            String          @default("submitting")
+  orderType         String
+  side              String
+  symbol            String
+  quantity          Decimal         @db.Decimal(20, 8)
+  limitPrice        Decimal?        @db.Decimal(20, 8)
+  filledQuantity    Decimal         @default(0) @db.Decimal(20, 8)
+  avgFillPrice      Decimal?        @db.Decimal(20, 8)
+  feesUsd           Decimal?        @db.Decimal(20, 8)
+  rejectReason      String?
+  /// "low" | "normal" | "high" for this attempt.
+  urgency           String          @default("normal")
+  /// Why the bot cancelled: "reprice" | "deadline" | "signal_decayed" | "market_close" | "kill_switch" | "loss_limit". Null = not bot-cancelled.
+  cancelReason      String?
+  /// Set when an unconfirmed submission was re-sent with the same clientOrderId.
+  resubmittedAt     DateTime?
+  /// Quote used for pricing: { source, bid, ask, mid, lagMs }; compared with fills to measure feed quality.
+  quoteJson         Json?
+  deadlineAt        DateTime?
+  submittedAt       DateTime?
+  closedAt          DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@index([workspaceId, status])
+  @@index([orderIntentId])
+}
+
+/// Freshness / spread samples per market-data source, used to pick the primary feed.
+model MarketDataSample {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  source      String
+  symbol      String
+  lagMs       Int
+  spreadBps   Float
+  /// Fill price minus this source's mid at submission, in bps (set when a fill is matched).
+  fillGapBps  Float?
+  ts          DateTime  @default(now())
+
+  @@index([workspaceId, source, ts])
+}
+
+model StrategyProfile {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  configJson  Json
+  isActive    Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([workspaceId])
+}
+
+model BotInstance {
+  id                String    @id @default(cuid())
+  workspaceId       String
+  workspace         Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  strategyProfileId String?
+  status            String    @default("stopped")
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  botRuns           BotRun[]
+  mindMapCards      MindMapCard[]
+
+  @@index([workspaceId])
+}
+
+/// V2: one logical “tick” / trace session for mind-map cards (Markov-style run grouping).
+model BotRun {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  botInstanceId   String?
+  botInstance     BotInstance? @relation(fields: [botInstanceId], references: [id], onDelete: SetNull)
+  symbol          String?
+  status          String    @default("completed")
+  metaJson        Json?
+  createdAt       DateTime  @default(now())
+  completedAt     DateTime?
+  cards           MindMapCard[]
+  edges           MindMapEdge[]
+
+  @@index([workspaceId, createdAt])
+}
+
+model MindMapCard {
+  id             String        @id @default(cuid())
+  workspaceId    String
+  workspace      Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  botRunId       String
+  botRun         BotRun        @relation(fields: [botRunId], references: [id], onDelete: Cascade)
+  botInstanceId  String?
+  botInstance    BotInstance?  @relation(fields: [botInstanceId], references: [id], onDelete: SetNull)
+  cardType       String
+  title          String
+  summary        String?
+  payloadJson    Json          @default("{}")
+  parentCardId   String?
+  parent         MindMapCard?  @relation("CardTree", fields: [parentCardId], references: [id], onDelete: SetNull)
+  children       MindMapCard[] @relation("CardTree")
+  orderIntentId  String?
+  orderIntent    OrderIntent?  @relation(fields: [orderIntentId], references: [id], onDelete: SetNull)
+  createdAt      DateTime      @default(now())
+  edgesFrom      MindMapEdge[] @relation("EdgeFrom")
+  edgesTo        MindMapEdge[] @relation("EdgeTo")
+
+  @@index([workspaceId, botRunId])
+  @@index([botRunId])
+}
+
+model MindMapEdge {
+  id          String      @id @default(cuid())
+  workspaceId String
+  workspace   Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  botRunId    String
+  botRun      BotRun      @relation(fields: [botRunId], references: [id], onDelete: Cascade)
+  fromCardId  String
+  fromCard    MindMapCard @relation("EdgeFrom", fields: [fromCardId], references: [id], onDelete: Cascade)
+  toCardId    String
+  toCard      MindMapCard @relation("EdgeTo", fields: [toCardId], references: [id], onDelete: Cascade)
+  kind        String
+  weight      Float?
+  label       String?
+
+  @@index([botRunId])
+}
+
+model SimulationRun {
+  id            String    @id @default(cuid())
+  workspaceId   String
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  profileHash   String
+  metricsJson   Json
+  equityCurve   Json?
+  status        String    @default("completed")
+  createdAt     DateTime  @default(now())
+
+  @@index([workspaceId])
+}
+
+model PaperPortfolio {
+  id          String    @id @default(cuid())
+  workspaceId String    @unique
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  cashUsd     Decimal   @default(100000) @db.Decimal(20, 8)
+  positions   Json      @default("[]")
+  updatedAt   DateTime  @updatedAt
+}
+
+model OrderIntent {
+  id            String          @id @default(cuid())
+  workspaceId   String
+  workspace     Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  symbol        String
+  side          String
+  notionalUsd   Decimal         @db.Decimal(20, 8)
+  /// "pending" | "working" | "executed" | "partially_filled" | "cancelled" | "rejected" | "expired"
+  status        String          @default("pending")
+  policyReason  String?
+  /// Full policy checklist from the last evaluation.
+  policyJson    Json?
+  /// "low" | "normal" | "high"
+  urgency       String          @default("normal")
+  /// Sizing decision: { mode: "whole" | "fractional", quantity, limitPrice, fillProbability, ... }
+  sizingJson    Json?
+  botRunId      String?
+  executedAt    DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @default(now()) @updatedAt
+  mindMapCards  MindMapCard[]
+  brokerOrders  BrokerOrder[]
+
+  @@index([workspaceId, status])
+}
+
+model AuditEvent {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  action    String
+  metaJson  Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model OhlcvBar {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  symbol      String
+  timeframe   String
+  ts          DateTime
+  open        Decimal   @db.Decimal(20, 8)
+  high        Decimal   @db.Decimal(20, 8)
+  low         Decimal   @db.Decimal(20, 8)
+  close       Decimal   @db.Decimal(20, 8)
+  volume      Decimal   @default(0) @db.Decimal(20, 8)
+
+  @@unique([workspaceId, symbol, timeframe, ts])
+  @@index([workspaceId, symbol, timeframe])
+}
+
+model SentimentSnapshot {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  symbol      String
+  score       Float
+  source      String
+  ts          DateTime  @default(now())
+
+  @@index([workspaceId, symbol, ts])
+}
+
+model FeatureFlag {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  key         String
+  enabled     Boolean   @default(false)
+
+  @@unique([workspaceId, key])
+}

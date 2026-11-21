@@ -1,0 +1,383 @@
+import type { PrismaClient } from "@alphabot/db";
+import {
+  MIN_BROKER_ORDER_USD,
+  evaluateOrderIntent,
+  isLiveMode,
+  strategyProfileSchema,
+  type BotMode,
+  type StrategyProfile,
+} from "@alphabot/core-domain";
+import {
+  edgeCoversCosts,
+  estimateFillProbability,
+  fractionalAllowed,
+  limitPriceFor,
+  sizeOrder,
+  type Urgency,
+} from "@alphabot/quant";
+import {
+  CompositeMarketData,
+  checkQuote,
+  quoteAgeMs,
+  quoteMid,
+  quoteSpreadBps,
+  type BrokerOrderRequest,
+  type MarketDataPort,
+  type Quote,
+  type QuoteSample,
+} from "@alphabot/venues";
+import { CardChain, json } from "./lib/cards.js";
+import { getActiveBroker, getMarketData, persistSessionToken } from "./lib/connections.js";
+import { submitOrder } from "./lib/orders.js";
+import { buildPolicyContext, loadLiveState, type LiveState } from "./lib/state.js";
+
+export const MAX_QUOTE_AGE_MS = Number(process.env.MAX_QUOTE_AGE_MS ?? 2000);
+export const MAX_SPREAD_BPS = Number(process.env.MAX_SPREAD_BPS ?? 30);
+export const MAX_ATTEMPTS = 3;
+
+export type SignalMeta = { expectedEdgeBps: number; sigma1h: number; refMid: number; reason: string };
+
+export type ExecutionJob = { orderIntentId: string; attempt?: number; urgency?: Urgency };
+
+export async function getQuote(md: MarketDataPort, symbol: string): Promise<{ quote: Quote; samples: QuoteSample[] }> {
+  if (md instanceof CompositeMarketData) return md.getQuoteDetailed(symbol);
+  const quote = await md.getQuote(symbol);
+  return { quote, samples: [] };
+}
+
+export function deadlineMinutes(u: Urgency): number {
+  return u === "high" ? 5 : 10;
+}
+
+export async function processExecution(prisma: PrismaClient, job: ExecutionJob) {
+  const attempt = job.attempt ?? 1;
+  const intent = await prisma.orderIntent.findUnique({ where: { id: job.orderIntentId } });
+  if (!intent) return { skipped: "not_found" };
+  if (attempt === 1 && intent.status !== "pending") return { skipped: intent.status };
+  if (attempt > 1 && intent.status !== "working") return { skipped: intent.status };
+
+  const ws = await prisma.workspace.findUnique({ where: { id: intent.workspaceId } });
+  if (!ws) return { skipped: "no_workspace" };
+  const user = await prisma.user.findUnique({ where: { id: ws.userId } });
+  const chain =
+    (intent.botRunId ? await CardChain.resume(prisma, intent.botRunId) : null) ??
+    (await CardChain.start(prisma, { workspaceId: ws.id, botInstanceId: null, symbol: intent.symbol, meta: { engine: "manual-intent" } }));
+  if (!intent.botRunId) await prisma.orderIntent.update({ where: { id: intent.id }, data: { botRunId: chain.runId } });
+
+  const prior = attempt > 1 ? await prisma.brokerOrder.findMany({ where: { orderIntentId: intent.id } }) : [];
+  const priorFilledQty = prior.reduce((a, o) => a + Number(o.filledQuantity), 0);
+  const priorFilledUsd = prior.reduce((a, o) => a + Number(o.filledQuantity) * Number(o.avgFillPrice ?? 0), 0);
+
+  const reject = async (code: string, title: string, detail: string, payload: unknown = {}) => {
+    // A later attempt that cannot proceed keeps what earlier attempts already filled.
+    const status = priorFilledQty > 0 ? "partially_filled" : "rejected";
+    await prisma.orderIntent.update({ where: { id: intent.id }, data: { status, policyReason: code } });
+    await prisma.auditEvent.create({
+      data: { userId: ws.userId, action: "order_rejected", metaJson: json({ orderIntentId: intent.id, code, detail }) },
+    });
+    await chain.add("ErrorOrReject", title, detail, json({ code, ...(payload as object) }), { orderIntentId: intent.id });
+    await chain.finish("rejected");
+    return { rejected: code };
+  };
+
+  const profileRow = await prisma.strategyProfile.findFirst({ where: { workspaceId: ws.id, isActive: true } });
+  if (!profileRow) return reject("NO_ACTIVE_PROFILE", "No active strategy", "Activate a strategy profile first.");
+  const profile = strategyProfileSchema.parse(profileRow.configJson);
+  const mode = ws.botMode as BotMode;
+  const side = intent.side as "buy" | "sell";
+  const urgency = (job.urgency ?? intent.urgency) as Urgency;
+  const prevSizing = (intent.sizingJson ?? {}) as { signal?: SignalMeta; requestedNotionalUsd?: number };
+  const signal = prevSizing.signal;
+  // notionalUsd is overwritten with the sized amount; re-price attempts size against the original request.
+  const requestedNotionalUsd = prevSizing.requestedNotionalUsd ?? Number(intent.notionalUsd);
+
+  if (mode === "paper") return executePaper(prisma, { intent, ws, profile, chain, killSwitch: user?.killSwitch ?? false });
+
+  // ---- live / shadow ----
+  const active = isLiveMode(mode) || mode === "live_shadow" ? await getActiveBroker(prisma, ws.id) : null;
+  let live: LiveState | null = null;
+  if (active) {
+    try {
+      live = await loadLiveState(prisma, ws, active);
+      await persistSessionToken(prisma, active.connectionId, active.broker);
+    } catch (e) {
+      return reject("BROKER_UNAVAILABLE", "Could not read the broker account", (e as Error).message);
+    }
+  }
+
+  const md = await getMarketData(prisma, ws.id, { broker: active?.broker, allowMock: false });
+  let quote: Quote | null = null;
+  let samples: QuoteSample[] = [];
+  if (md) {
+    try {
+      ({ quote, samples } = await getQuote(md, intent.symbol));
+    } catch (e) {
+      samples = [];
+      await chain.add("MarketSnapshot", `No quote · ${intent.symbol}`, (e as Error).message, json({ symbol: intent.symbol }), {
+        orderIntentId: intent.id,
+      });
+    }
+  }
+  const guard = quote
+    ? checkQuote(quote, { maxQuoteAgeMs: MAX_QUOTE_AGE_MS, maxSpreadBps: MAX_SPREAD_BPS, hasBidAsk: md?.hasBidAsk })
+    : ({ ok: false, code: "NO_MARKET_DATA", detail: "No market-data feed configured or reachable" } as const);
+  if (quote) {
+    await chain.add(
+      "MarketSnapshot",
+      `Quote at execution · ${intent.symbol} ${quote.bid.toFixed(2)} × ${quote.ask.toFixed(2)}`,
+      `${quote.source}, ${quoteAgeMs(quote)} ms old, spread ${quoteSpreadBps(quote).toFixed(1)} bps${guard.ok ? "" : ` · ${guard.detail}`}`,
+      json({ quote, samples, guard }),
+      { orderIntentId: intent.id },
+    );
+  }
+
+  // Sizing needs a usable quote; without one the policy still runs so the checklist is visible.
+  const price = quote && guard.ok ? limitPriceFor({ side, urgency, quote, slippageBps: profile.slippageBps }) : null;
+  const held = live?.book.positions.find((p) => p.symbol === intent.symbol);
+  let request: BrokerOrderRequest | null = null;
+  let notional = Math.max(0, requestedNotionalUsd - priorFilledUsd);
+  let sizingDetail: Record<string, unknown> = {};
+  let sizingFailure: { code: string; detail: string } | null = null;
+
+  if (price && quote && live) {
+    const fracOk =
+      ws.fractionalEnabled && fractionalAllowed({ spreadBps: quoteSpreadBps(quote), quoteAgeMs: quoteAgeMs(quote) });
+    if (side === "buy") {
+      const budgetLeft = (live.effectiveBudgetUsd ?? 0) - live.book.deployedCapitalUsd;
+      const cashLeft = live.cash.settledCashUsd - live.cash.frozenCashUsd;
+      const available = Math.max(0, Math.min(requestedNotionalUsd - priorFilledUsd, budgetLeft, cashLeft));
+      const s = sizeOrder({ availableUsd: available, limitPrice: price.price, minOrderUsd: MIN_BROKER_ORDER_USD, fractionalEnabled: fracOk });
+      sizingDetail = { available, budgetLeft, cashLeft, result: s, budgetNote: live.budgetNote };
+      if (!s.ok) sizingFailure = { code: s.code, detail: s.detail };
+      else if (s.mode === "whole") {
+        notional = s.notionalUsd;
+        request = order(intent.symbol, side, { kind: "quantity", quantity: String(s.quantity) }, "limit", price.price);
+      } else {
+        notional = s.amountUsd;
+        request = order(intent.symbol, side, { kind: "amount", amountUsd: s.amountUsd.toFixed(2) }, "market");
+      }
+    } else {
+      const qty = held?.quantity ?? 0;
+      const whole = Math.floor(qty + 1e-9);
+      if (whole >= 1) {
+        notional = whole * price.price;
+        request = order(intent.symbol, side, { kind: "quantity", quantity: String(whole) }, "limit", price.price);
+      } else if (qty > 0 && fracOk) {
+        notional = qty * quoteMid(quote);
+        request = order(intent.symbol, side, { kind: "quantity", quantity: qty.toFixed(5) }, "market");
+      } else {
+        sizingFailure = { code: "NOTHING_TO_SELL", detail: `Bot holds ${qty} ${intent.symbol}` };
+      }
+      sizingDetail = { heldQuantity: qty };
+    }
+  }
+
+  const ctx = await buildPolicyContext(prisma, {
+    ws,
+    killSwitch: user?.killSwitch ?? false,
+    active,
+    live,
+    symbol: intent.symbol,
+    price: quote ? quoteMid(quote) : null,
+    excludeIntentId: intent.id,
+  });
+  const decision = evaluateOrderIntent({ symbol: intent.symbol, side, notionalUsd: notional }, profile, ctx);
+  await prisma.orderIntent.update({ where: { id: intent.id }, data: { policyJson: json(decision) } });
+  await chain.add(
+    "PolicyDecision",
+    decision.ok ? "Policy: all checks passed" : `Policy: blocked (${decision.code})`,
+    decision.ok
+      ? `${decision.checks.length} checks passed for $${notional.toFixed(2)}.`
+      : `${decision.reason}. ${decision.checks.find((c) => !c.ok)?.detail ?? ""}`,
+    json({ ...decision, notionalUsd: notional, attempt }),
+    { orderIntentId: intent.id },
+  );
+  if (!decision.ok) return reject(decision.code, `Blocked by policy: ${decision.code}`, decision.reason, { checks: decision.checks });
+  if (!guard.ok) return reject(guard.code, "Market data not good enough to price", guard.detail);
+  if (sizingFailure) return reject(sizingFailure.code, "Order could not be sized", sizingFailure.detail, sizingDetail);
+  if (!price || !request || !active || !quote) return reject("BROKER_NOT_CONFIGURED", "No broker", "No validated broker connection.");
+
+  if (side === "buy" && signal && !edgeCoversCosts({ expectedEdgeBps: signal.expectedEdgeBps, costVsMidBps: price.costVsMidBps, feeBps: profile.feeBps })) {
+    return reject(
+      "EDGE_TOO_SMALL",
+      "Expected edge does not cover costs",
+      `Edge ${signal.expectedEdgeBps.toFixed(1)} bps vs cost ${price.costVsMidBps.toFixed(1)} bps + fees ${profile.feeBps} bps at this price.`,
+    );
+  }
+
+  const horizon = deadlineMinutes(urgency);
+  const history = await fillHistory(prisma, ws.id);
+  const fill =
+    request.orderType === "limit"
+      ? estimateFillProbability({
+          side,
+          limitPrice: price.price,
+          quote,
+          sigmaPerMinute: (signal?.sigma1h ?? 0.01) / Math.sqrt(60),
+          horizonMinutes: horizon,
+          history,
+        })
+      : { probability: 1, modelProbability: 1, sampleSize: history.total };
+
+  const sizing = {
+    ...(intent.sizingJson as object | null),
+    requestedNotionalUsd,
+    attempt,
+    urgency,
+    limitPrice: request.orderType === "limit" ? price.price : null,
+    orderType: request.orderType,
+    sizing: request.sizing,
+    notionalUsd: notional,
+    fill,
+    price,
+    ...sizingDetail,
+  };
+  await chain.add(
+    attempt === 1 ? "OrderIntent" : "Reprice",
+    request.orderType === "limit"
+      ? `${side === "buy" ? "Buy" : "Sell"} ${request.sizing.kind === "quantity" ? request.sizing.quantity : "?"} ${intent.symbol} @ $${price.price.toFixed(2)} limit`
+      : `${side === "buy" ? "Buy" : "Sell"} $${notional.toFixed(2)} of ${intent.symbol} (fractional market order)`,
+    `${urgency} urgency${price.capped ? " (capped by slippage limit)" : ""}. Estimated fill chance in ${horizon} min: ${Math.round(fill.probability * 100)}%${fill.sampleSize ? ` (based on ${fill.sampleSize} past orders)` : " (model only, no fills yet)"}.`,
+    json(sizing),
+    { orderIntentId: intent.id },
+  );
+
+  const row = await prisma.brokerOrder.create({
+    data: {
+      workspaceId: ws.id,
+      orderIntentId: intent.id,
+      venueConnectionId: active.connectionId,
+      attempt,
+      status: "submitting",
+      orderType: request.orderType,
+      side,
+      symbol: intent.symbol,
+      urgency,
+      quantity: request.sizing.kind === "quantity" ? Number(request.sizing.quantity) : Number(request.sizing.amountUsd) / quoteMid(quote),
+      limitPrice: request.orderType === "limit" ? price.price : null,
+      quoteJson: json({ source: quote.source, bid: quote.bid, ask: quote.ask, mid: quoteMid(quote), lagMs: quoteAgeMs(quote) }),
+      deadlineAt: new Date(Date.now() + horizon * 60_000),
+    },
+  });
+  await prisma.orderIntent.update({
+    where: { id: intent.id },
+    data: { status: "working", urgency, sizingJson: json(sizing), notionalUsd: notional },
+  });
+  await chain.finish("working");
+  await submitOrder(prisma, active.broker, row, { ...request, clientOrderId: row.id }, chain);
+  return { submitted: row.id, attempt };
+}
+
+function order(
+  symbol: string,
+  side: "buy" | "sell",
+  sizing: BrokerOrderRequest["sizing"],
+  orderType: "limit" | "market",
+  limitPrice?: number,
+): BrokerOrderRequest {
+  return {
+    clientOrderId: "",
+    symbol,
+    side,
+    sizing,
+    orderType,
+    limitPrice: limitPrice != null ? limitPrice.toFixed(limitPrice >= 1 ? 2 : 4) : undefined,
+    timeInForce: "day",
+    session: "core",
+  };
+}
+
+/** How often the bot's own limit orders filled before their deadline (calibrates the fill model). */
+async function fillHistory(prisma: PrismaClient, workspaceId: string): Promise<{ filled: number; total: number }> {
+  const rows = await prisma.brokerOrder.findMany({
+    where: { workspaceId, orderType: "limit", status: { in: ["filled", "cancelled", "partially_filled"] } },
+    select: { status: true, closedAt: true, deadlineAt: true },
+    orderBy: { createdAt: "desc" },
+    take: 200,
+  });
+  const filled = rows.filter((r) => r.status === "filled" && (!r.deadlineAt || !r.closedAt || r.closedAt <= r.deadlineAt)).length;
+  return { filled, total: rows.length };
+}
+
+/* ---------------- paper ---------------- */
+
+type PaperPos = { symbol: string; qty: number; avgPx: number };
+
+async function executePaper(
+  prisma: PrismaClient,
+  input: {
+    intent: { id: string; symbol: string; side: string; notionalUsd: unknown };
+    ws: { id: string; userId: string; tradingBudgetUsd: unknown; botMode: string; lossLimitUsd: unknown; budgetStartedAt: Date | null; riskProfile: unknown; liveTradingEnabled: boolean };
+    profile: StrategyProfile;
+    chain: CardChain;
+    killSwitch: boolean;
+  },
+) {
+  const { intent, ws, profile, chain } = input;
+  const md = (await getMarketData(prisma, ws.id, { allowMock: true }))!;
+  const { quote } = await getQuote(md, intent.symbol);
+  const side = intent.side as "buy" | "sell";
+  const px = side === "buy" ? quote.ask : quote.bid;
+  const paper = await prisma.paperPortfolio.findUnique({ where: { workspaceId: ws.id } });
+  const positions = ((paper?.positions as PaperPos[] | null) ?? []).slice();
+  const deployed = positions.reduce((a, p) => a + p.qty * p.avgPx, 0);
+  const idx = positions.findIndex((p) => p.symbol === intent.symbol);
+  const heldQty = idx >= 0 ? positions[idx]!.qty : 0;
+  const notional = side === "sell" ? Math.min(Number(intent.notionalUsd), heldQty * px) : Number(intent.notionalUsd);
+
+  const ctx = await buildPolicyContext(prisma, {
+    ws,
+    killSwitch: input.killSwitch,
+    active: null,
+    live: null,
+    symbol: intent.symbol,
+    price: px,
+    paperDeployedUsd: deployed,
+    excludeIntentId: intent.id,
+  });
+  const decision = evaluateOrderIntent({ symbol: intent.symbol, side, notionalUsd: notional }, profile, ctx);
+  await chain.add(
+    "PolicyDecision",
+    decision.ok ? "Policy: all checks passed (paper)" : `Policy: blocked (${decision.code})`,
+    decision.ok ? `${decision.checks.length} checks passed.` : decision.reason,
+    json({ ...decision, notionalUsd: notional }),
+    { orderIntentId: intent.id },
+  );
+  if (!decision.ok || !paper) {
+    const code = decision.ok ? "NO_PAPER_PORTFOLIO" : decision.code;
+    await prisma.orderIntent.update({ where: { id: intent.id }, data: { status: "rejected", policyReason: code, policyJson: json(decision) } });
+    await chain.finish("rejected");
+    return { rejected: code };
+  }
+
+  const qty = notional / px;
+  let cash = Number(paper.cashUsd);
+  if (side === "buy") {
+    cash -= notional;
+    if (idx >= 0) {
+      const p = positions[idx]!;
+      const nq = p.qty + qty;
+      positions[idx] = { symbol: p.symbol, qty: nq, avgPx: (p.avgPx * p.qty + px * qty) / nq };
+    } else positions.push({ symbol: intent.symbol, qty, avgPx: px });
+  } else {
+    cash += notional;
+    const p = positions[idx]!;
+    const nq = p.qty - qty;
+    if (nq <= 1e-9) positions.splice(idx, 1);
+    else positions[idx] = { ...p, qty: nq };
+  }
+  await prisma.paperPortfolio.update({ where: { id: paper.id }, data: { cashUsd: cash, positions: json(positions) } });
+  await prisma.orderIntent.update({ where: { id: intent.id }, data: { status: "executed", executedAt: new Date(), policyJson: json(decision) } });
+  await chain.add(
+    "PnLUpdate",
+    `Paper fill · ${side} ${qty.toFixed(4)} ${intent.symbol} @ $${px.toFixed(2)}`,
+    `Filled at the ${side === "buy" ? "ask" : "bid"} from ${quote.source}. Paper cash now $${cash.toFixed(2)}.`,
+    json({ px, qty, cash, source: quote.source }),
+    { orderIntentId: intent.id },
+  );
+  await chain.finish("completed");
+  await prisma.auditEvent.create({
+    data: { userId: ws.userId, action: "order_executed", metaJson: json({ orderIntentId: intent.id, mode: "paper", px, qty }) },
+  });
+  return { executed: intent.id };
+}
