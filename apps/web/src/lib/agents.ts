@@ -7,7 +7,7 @@ import {
   leaderboardEligibility,
   metricModeSchema,
   metricWindowSchema,
-  summarizeOutcomes,
+  summarizeLedgerOutcomes,
   type AgentOrigin,
   type AgentVersionConfig,
   type MetricMode,
@@ -418,7 +418,7 @@ async function upsertMetricSnapshot(input: {
   scopeKey: string;
   metricMode: MetricMode;
   window: MetricWindow;
-  summary: ReturnType<typeof summarizeOutcomes>;
+  summary: ReturnType<typeof summarizeLedgerOutcomes>;
   unit: string;
   watermark: Date | null;
   now: Date;
@@ -490,8 +490,8 @@ export async function recomputeAgentMetrics(input: {
         orderBy: { resolvedAt: "asc" },
       });
 
-      const summary = summarizeOutcomes(
-        outcomes.map((o) => ({ hit: o.hit, pnlUsd: Number(o.pnlUsd) })),
+      const summary = summarizeLedgerOutcomes(
+        outcomes.map((o) => ({ side: o.side, hit: o.hit, pnlUsd: Number(o.pnlUsd) })),
       );
       const watermark = outcomes.length > 0 ? outcomes[outcomes.length - 1]!.resolvedAt : null;
       const unit = mode === "backtest" ? "simulated" : "usd";
@@ -519,8 +519,8 @@ export async function recomputeAgentMetrics(input: {
         byVersion.set(o.agentVersionId, list);
       }
       for (const [versionId, versionOutcomes] of byVersion) {
-        const versionSummary = summarizeOutcomes(
-          versionOutcomes.map((o) => ({ hit: o.hit, pnlUsd: Number(o.pnlUsd) })),
+        const versionSummary = summarizeLedgerOutcomes(
+          versionOutcomes.map((o) => ({ side: o.side, hit: o.hit, pnlUsd: Number(o.pnlUsd) })),
         );
         const versionWatermark =
           versionOutcomes.length > 0 ? versionOutcomes[versionOutcomes.length - 1]!.resolvedAt : null;

@@ -1,7 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  HIRE_MIN_DECISIONS,
+  HIRE_MIN_HIT_RATE,
   LEADERBOARD_MIN_DECISIONS,
+  LIVE_MIN_PAPER_DECISIONS,
+  LIVE_MIN_PAPER_HIT_RATE,
+  PAPER_AGENT_PAUSE_LOSS_USD,
   SCORE_FORMULA_VERSION,
   assertMetricModeForBotMode,
   botModeToMetricMode,
@@ -12,8 +17,12 @@ import {
   computeProfitUsd,
   computeProfitVolumeUsd,
   createAgentBodySchema,
+  evaluateHireEligibility,
+  isScoredTradeOutcome,
   leaderboardEligibility,
   leaderboardQuerySchema,
+  meetsHireFloor,
+  summarizeLedgerOutcomes,
   summarizeOutcomes,
 } from "../src/gamified-agents.js";
 
@@ -83,6 +92,39 @@ test("botRunAttributionSchema is the mind-map agent contract", () => {
   assert.equal(attributed.version, 2);
   const empty = botRunAttributionSchema.parse({ agentId: null, agentVersionId: null });
   assert.equal(empty.agentId, null);
+});
+
+test("holds and flat buys are tape-only; ledger summary excludes them from hit-rate", () => {
+  assert.equal(isScoredTradeOutcome({ side: "hold", pnlUsd: 0 }), false);
+  assert.equal(isScoredTradeOutcome({ side: "buy", pnlUsd: 0 }), false);
+  assert.equal(isScoredTradeOutcome({ side: "sell", pnlUsd: -12 }), true);
+  assert.equal(isScoredTradeOutcome({ side: "buy", pnlUsd: 5 }), true);
+
+  const summary = summarizeLedgerOutcomes([
+    { side: "hold", hit: false, pnlUsd: 0 },
+    { side: "hold", hit: false, pnlUsd: 0 },
+    { side: "buy", hit: false, pnlUsd: 0 },
+    { side: "sell", hit: false, pnlUsd: -40 },
+    { side: "sell", hit: true, pnlUsd: 10 },
+  ]);
+  assert.equal(summary.decisionCount, 2);
+  assert.equal(summary.hitRate, 0.5);
+  assert.equal(summary.profitUsd, -30);
+});
+
+test("hire floors block weak / under-sampled books; seeds pass", () => {
+  assert.equal(HIRE_MIN_HIT_RATE, 0.55);
+  assert.equal(HIRE_MIN_DECISIONS, 20);
+  assert.equal(PAPER_AGENT_PAUSE_LOSS_USD, 100);
+  assert.equal(LIVE_MIN_PAPER_HIT_RATE, 0.5);
+  assert.equal(LIVE_MIN_PAPER_DECISIONS, 30);
+
+  assert.equal(evaluateHireEligibility({ hitRate: 0, decisionCount: 45 }), "blocked_hit_rate");
+  assert.equal(evaluateHireEligibility({ hitRate: 0.6, decisionCount: 5 }), "blocked_samples");
+  assert.equal(evaluateHireEligibility({ hitRate: 0.62, decisionCount: 40 }), "eligible");
+  assert.equal(evaluateHireEligibility({ hitRate: 0.55, decisionCount: 0, isSeed: true }), "seed");
+  assert.equal(meetsHireFloor({ hitRate: 0.54, decisionCount: 100 }), false);
+  assert.equal(meetsHireFloor({ hitRate: 0.55, decisionCount: 20 }), true);
 });
 
 test("API body schemas accept presets-shaped config", () => {

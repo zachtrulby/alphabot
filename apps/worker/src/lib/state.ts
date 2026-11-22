@@ -8,6 +8,8 @@ import {
   type BotMode,
   type PolicyContext,
 } from "@alphabot/core-domain";
+
+type PaperPos = { symbol: string; qty: number; avgPx: number };
 import type { BrokerPosition, CashBalances } from "@alphabot/venues";
 import type { ActiveBroker } from "./connections.js";
 
@@ -111,6 +113,59 @@ export async function ordersToday(prisma: PrismaClient, workspaceId: string): Pr
   });
 }
 
+/** Realized paper sells + mark-to-market on open lots (workspace paper book). */
+export async function paperBookPnlUsd(
+  prisma: PrismaClient,
+  workspaceId: string,
+  marks: Record<string, number> = {},
+): Promise<number> {
+  const [sellAgg, paper] = await Promise.all([
+    prisma.agentTradeOutcome.aggregate({
+      where: { workspaceId, metricMode: "paper", side: "sell" },
+      _sum: { pnlUsd: true },
+    }),
+    prisma.paperPortfolio.findUnique({ where: { workspaceId } }),
+  ]);
+  const realized = Number(sellAgg._sum.pnlUsd ?? 0);
+  const positions = ((paper?.positions as PaperPos[] | null) ?? []) as PaperPos[];
+  const unrealized = positions.reduce((sum, p) => {
+    const mark = marks[p.symbol] ?? p.avgPx;
+    return sum + p.qty * (mark - p.avgPx);
+  }, 0);
+  return realized + unrealized;
+}
+
+/** Agent-scoped paper P/L from scored sells (+ mark on symbols this agent recently bought). */
+export async function agentPaperPnlUsd(
+  prisma: PrismaClient,
+  workspaceId: string,
+  agentId: string,
+  marks: Record<string, number> = {},
+): Promise<number> {
+  const [sellAgg, recentBuys, paper] = await Promise.all([
+    prisma.agentTradeOutcome.aggregate({
+      where: { workspaceId, agentId, metricMode: "paper", side: "sell" },
+      _sum: { pnlUsd: true },
+    }),
+    prisma.agentTradeOutcome.findMany({
+      where: { workspaceId, agentId, metricMode: "paper", side: "buy" },
+      select: { symbol: true },
+      distinct: ["symbol"],
+      take: 20,
+    }),
+    prisma.paperPortfolio.findUnique({ where: { workspaceId } }),
+  ]);
+  const realized = Number(sellAgg._sum.pnlUsd ?? 0);
+  const owned = new Set(recentBuys.map((b) => b.symbol));
+  const positions = ((paper?.positions as PaperPos[] | null) ?? []) as PaperPos[];
+  const unrealized = positions.reduce((sum, p) => {
+    if (!owned.has(p.symbol)) return sum;
+    const mark = marks[p.symbol] ?? p.avgPx;
+    return sum + p.qty * (mark - p.avgPx);
+  }, 0);
+  return realized + unrealized;
+}
+
 export async function buildPolicyContext(
   prisma: PrismaClient,
   input: {
@@ -122,6 +177,8 @@ export async function buildPolicyContext(
     price: number | null;
     paperDeployedUsd?: number;
     excludeIntentId?: string;
+    /** Optional agent scope for paper drawdown / loss-limit (concurrent quants). */
+    agentId?: string | null;
   },
 ): Promise<PolicyContext> {
   const mode = input.ws.botMode as BotMode;
@@ -136,7 +193,19 @@ export async function buildPolicyContext(
   };
   if (!isLiveMode(mode) && mode !== "live_shadow") {
     const budget = input.ws.tradingBudgetUsd == null ? null : Number(input.ws.tradingBudgetUsd);
-    return budget == null ? base : { ...base, budget: { tradingBudgetUsd: budget, deployedCapitalUsd: input.paperDeployedUsd ?? 0 } };
+    const marks = input.price != null ? { [input.symbol]: input.price } : {};
+    const paperPnl = input.agentId
+      ? await agentPaperPnlUsd(prisma, input.ws.id, input.agentId, marks)
+      : await paperBookPnlUsd(prisma, input.ws.id, marks);
+    const budgetForDd = budget != null && budget > 0 ? budget : Math.max(input.paperDeployedUsd ?? 0, 1);
+    const currentDrawdownPct = Math.max(0, (-paperPnl / budgetForDd) * 100);
+    const lossLimit = input.ws.lossLimitUsd == null ? null : Number(input.ws.lossLimitUsd);
+    return {
+      ...base,
+      currentDrawdownPct,
+      ...(budget == null ? {} : { budget: { tradingBudgetUsd: budget, deployedCapitalUsd: input.paperDeployedUsd ?? 0 } }),
+      ...(lossLimit == null ? {} : { lossLimit: { lossLimitUsd: lossLimit, pnlSinceBudgetStartUsd: paperPnl } }),
+    };
   }
 
   const ctx: PolicyContext = {

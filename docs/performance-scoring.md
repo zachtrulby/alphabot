@@ -25,6 +25,18 @@ Mode isolation is enforced with `assertMetricModeForBotMode` — paper never wri
 | **score** | `100 · hitRate · log10(10 + profitVolumeUsd) · min(1, decisionCount / 50)` |
 | **eligibility** | `decisionCount < 10` → `insufficient_samples` |
 
+**Scored decisions** exclude Floor-tape `hold` rows and flat open `buy` rows (`pnlUsd === 0`). Holds still appear on the tape; they no longer dilute hit-rate toward 0%.
+
+### Hire / Live floors (product-safe defaults)
+
+| Gate | Floor | Where |
+|------|-------|--------|
+| Office Hire composite | hit-rate ≥ **55%**, n ≥ **20** scored | `HIRE_MIN_*` in `@alphabot/core-domain` |
+| Paper auto-pause | agent paper P/L ≤ **−$100** | worker tick + board inbox (trading autonomy) |
+| Live readiness | paper ≥ **50%** hit-rate, n ≥ **30** | `liveReadiness` `PAPER_HIT_RATE` |
+
+Paper-first: hire seeds never auto-promote Live. HR hire/fire stays propose-until-confirm.
+
 `scoreFormulaVersion: 1`. Backtest snapshots use `unit: "simulated"`.
 
 ## Persistence

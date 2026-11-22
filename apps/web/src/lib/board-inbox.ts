@@ -1,15 +1,22 @@
+import { PAPER_AGENT_PAUSE_LOSS_USD } from "@alphabot/core-domain";
 import { prisma } from "./prisma";
-import { serializeTradingDecision } from "./committee";
+import { applyTradingDecision, serializeTradingDecision } from "./committee";
 import { cannedReportsFor, floorWidePnl, type BoardSentiment, type CannedReport } from "./board-sentiment";
 
 /**
  * Ensure the board has left the Manager at least one actionable directive today,
  * tuned to Floor-wide net P/L (profit + stakeholder relationship tone).
+ * Single-agent paper bleed past PAPER_AGENT_PAUSE_LOSS_USD auto-applies pause (trading autonomy).
  */
 export async function ensureBoardDirectives(workspaceId: string, metricMode = "paper") {
   const snap = await floorWidePnl(workspaceId, metricMode);
   const dayStart = new Date();
   dayStart.setHours(0, 0, 0, 0);
+
+  const autoPaused = await maybeAutoPauseDrawdown(workspaceId, dayStart);
+  if (autoPaused) {
+    return { snap, created: true as const, autoPaused: true as const };
+  }
 
   const openNotes = await prisma.committeeTradingDecision.count({
     where: {
@@ -42,6 +49,63 @@ export async function ensureBoardDirectives(workspaceId: string, metricMode = "p
   });
 
   return { snap, created: true as const };
+}
+
+async function maybeAutoPauseDrawdown(workspaceId: string, dayStart: Date): Promise<boolean> {
+  const weakest = await prisma.agentMetricSnapshot.findFirst({
+    where: {
+      scopeKey: "",
+      window: "30d",
+      metricMode: "paper",
+      agent: { workspaceId, archivedAt: null },
+      profitUsd: { lte: -PAPER_AGENT_PAUSE_LOSS_USD },
+    },
+    orderBy: { profitUsd: "asc" },
+    select: {
+      agentId: true,
+      profitUsd: true,
+      agent: { select: { displayName: true } },
+    },
+  });
+  if (!weakest) return false;
+
+  const already = await prisma.committeeTradingDecision.findFirst({
+    where: {
+      workspaceId,
+      agentId: weakest.agentId,
+      kind: "pause",
+      status: { in: ["open", "applied"] },
+      createdAt: { gte: dayStart },
+    },
+  });
+  if (already) return false;
+
+  const ws = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { userId: true } });
+  if (!ws) return false;
+
+  const decision = await prisma.committeeTradingDecision.create({
+    data: {
+      workspaceId,
+      kind: "pause",
+      status: "open",
+      agentId: weakest.agentId,
+      summary: `Auto-pause ${weakest.agent.displayName} — paper P/L $${Number(weakest.profitUsd).toFixed(2)}`,
+      detail: `Board trading autonomy: agent paper loss breached −$${PAPER_AGENT_PAUSE_LOSS_USD} floor. Pause applied without President (HR hire/fire still propose-until-confirm).`,
+      payloadJson: {
+        profitUsd: Number(weakest.profitUsd),
+        pauseLossUsd: PAPER_AGENT_PAUSE_LOSS_USD,
+        auto: true,
+      },
+      createdBy: "board",
+    },
+  });
+
+  await applyTradingDecision({
+    workspaceId,
+    userId: ws.userId,
+    decisionId: decision.id,
+  });
+  return true;
 }
 
 async function directiveForSentiment(

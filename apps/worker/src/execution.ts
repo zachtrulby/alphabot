@@ -370,6 +370,7 @@ async function executePaper(
     price: px,
     paperDeployedUsd: deployed,
     excludeIntentId: intent.id,
+    agentId: input.agentRef?.agentId ?? null,
   });
   const decision = evaluateOrderIntent({ symbol: intent.symbol, side, notionalUsd: notional }, profile, ctx);
   await chain.add(
