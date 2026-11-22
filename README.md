@@ -172,6 +172,8 @@ Primary product IA after sign-in (`/dashboard` → Campus):
 
 **Getting Started** remains the first-run walkthrough (not primary nav). Deprecated redirects: `/dashboard/agents` → Floor, `/dashboard/agents/[id]` → Desk, `/dashboard/legacy` → Campus. Mind-map is a desk forensic deep link, not primary nav.
 
+**V1 soft-deprecated HTTP APIs** (still callable; responses include `Deprecation` / `Sunset` / `X-Alphabot-API-Status: v1-deprecated`): `paper-portfolio`, `simulation-runs`, `order-intents`, `ohlcv/seed`, `backtest`, `venues` (+ validate), `sentiment`, `broker/state`. Prefer Campus / Floor / Desk / Arena / `broker/connections` instead.
+
 **Scheduler:** ~every 15 minutes while the bot is started (paper also ticks when the market is closed). Reconcile ~every 30 seconds when the market is open or an order is working.
 
 Design notes: [`docs/V2_PLAN.md`](docs/V2_PLAN.md) · [`docs/gamified-agents-architecture.md`](docs/gamified-agents-architecture.md) · [`docs/WEBULL_PLAN.md`](docs/WEBULL_PLAN.md).
