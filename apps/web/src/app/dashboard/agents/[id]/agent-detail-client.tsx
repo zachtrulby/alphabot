@@ -133,7 +133,7 @@ export function AgentDetailClient() {
           >
             Edit
           </button>
-          <Link className="btn btn-ghost" href="/dashboard/mind-map">
+          <Link className="btn btn-ghost" href={`/dashboard/mind-map?agentId=${agent.id}`}>
             Watch live
           </Link>
           <Link className="btn btn-ghost" href={`/dashboard/arena?highlight=${agent.id}`}>
@@ -284,7 +284,7 @@ export function AgentDetailClient() {
         onClose={() => setSheetOpen(false)}
         onSaved={(opts) => {
           void refresh();
-          if (opts?.watch) router.push("/dashboard/mind-map");
+          if (opts?.watch) router.push(`/dashboard/mind-map?agentId=${agent.id}`);
         }}
       />
     </main>

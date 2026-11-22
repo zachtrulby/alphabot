@@ -222,7 +222,7 @@ export function AgentsClient() {
                   <button className="btn btn-ghost" type="button" onClick={() => void clone(agent.id)}>
                     Duplicate
                   </button>
-                  <Link className="btn btn-ghost" href="/dashboard/mind-map">
+                  <Link className="btn btn-ghost" href={`/dashboard/mind-map?agentId=${agent.id}`}>
                     Watch live
                   </Link>
                   <Link className="btn btn-ghost" href={`/dashboard/arena?highlight=${agent.id}`}>
@@ -241,7 +241,7 @@ export function AgentsClient() {
         onClose={() => setSheetOpen(false)}
         onSaved={(opts) => {
           void refresh();
-          if (opts?.watch) router.push("/dashboard/mind-map");
+          if (opts?.watch) router.push(opts.id ? `/dashboard/mind-map?agentId=${opts.id}` : "/dashboard/mind-map");
         }}
       />
     </main>

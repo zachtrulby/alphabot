@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { api } from "@/lib/api-client";
 import {
   type ArenaRow,
@@ -12,7 +13,10 @@ import { AgentChip } from "../gamified/agent-chip";
 import { AgentEditorSheet } from "../gamified/agent-editor-sheet";
 import { ArenaSnapshot } from "../gamified/arena-snapshot";
 import type { StrategyProfile } from "@alphabot/core-domain";
-import { CardView, fillNotionalUsd, type CardRow } from "./card-view";
+import { MindMapCanvas } from "./canvas";
+import { fillNotionalUsd, type CardRow } from "./card-view";
+import type { EdgeRow } from "./layout-graph";
+import { ReasoningDrawer } from "./reasoning-drawer";
 
 type RunRow = {
   id: string;
@@ -21,15 +25,21 @@ type RunRow = {
   createdAt: string;
   cardCount: number;
   edgeCount: number;
+  agentId?: string | null;
+  agentVersionId?: string | null;
+  agentDisplayName?: string | null;
+  agentSlug?: string | null;
+  version?: number | null;
 };
 
-type EdgeRow = {
-  id: string;
-  fromCardId: string;
-  toCardId: string;
-  kind: string;
-  label: string | null;
-  weight: number | null;
+type RunDetail = {
+  cards: CardRow[];
+  edges: EdgeRow[];
+  status?: string;
+  symbol?: string | null;
+  agentId?: string | null;
+  agentDisplayName?: string | null;
+  version?: number | null;
 };
 
 type FillBurst = {
@@ -64,17 +74,30 @@ function stageState(types: Set<string>, key: string): "done" | "current" | "idle
   return later ? "done" : "current";
 }
 
-export function MindMapClient() {
+type Props = {
+  initialRunId?: string | null;
+  initialFocus?: string | null;
+  initialAgentId?: string | null;
+  initialSymbol?: string | null;
+};
+
+export function MindMapClient({
+  initialRunId = null,
+  initialFocus = null,
+  initialAgentId = null,
+  initialSymbol = null,
+}: Props) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
   const [runs, setRuns] = useState<RunRow[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<{
-    cards: CardRow[];
-    edges: EdgeRow[];
-    status?: string;
-    symbol?: string | null;
-  } | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialRunId);
+  const [focusId, setFocusId] = useState<string | null>(initialFocus);
+  const [detail, setDetail] = useState<RunDetail | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [live, setLive] = useState(true);
+  const [streamMode, setStreamMode] = useState<"sse" | "poll" | "off">("off");
   const [bursts, setBursts] = useState<FillBurst[]>([]);
   const [enteringIds, setEnteringIds] = useState<Set<string>>(new Set());
   const seenFills = useRef<Set<string>>(new Set());
@@ -89,24 +112,63 @@ export function MindMapClient() {
   const [arenaMode, setArenaMode] = useState<MetricMode>("paper");
   const [arenaRow, setArenaRow] = useState<ArenaRow | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [filterActiveAgent, setFilterActiveAgent] = useState(Boolean(initialAgentId));
+  const [symbolFilter, setSymbolFilter] = useState<string>(initialSymbol ?? "");
+  const [allSymbols, setAllSymbols] = useState<string[]>([]);
+  const urlAgentId = searchParams.get("agentId") ?? initialAgentId;
+
+  const syncUrl = useCallback(
+    (next: { runId?: string | null; focus?: string | null; agentId?: string | null; symbol?: string | null }) => {
+      const params = new URLSearchParams(searchParams.toString());
+      const setOrDel = (key: string, value: string | null | undefined) => {
+        if (value) params.set(key, value);
+        else params.delete(key);
+      };
+      if ("runId" in next) setOrDel("runId", next.runId);
+      if ("focus" in next) setOrDel("focus", next.focus);
+      if ("agentId" in next) setOrDel("agentId", next.agentId);
+      if ("symbol" in next) setOrDel("symbol", next.symbol);
+      const q = params.toString();
+      router.replace(q ? `${pathname}?${q}` : pathname, { scroll: false });
+    },
+    [pathname, router, searchParams],
+  );
 
   const loadRuns = useCallback(async () => {
-    const res = await fetch("/api/v1/mind-map/runs");
+    const params = new URLSearchParams();
+    const agentFilter = filterActiveAgent
+      ? (urlAgentId || activeAgent?.id || null)
+      : null;
+    if (agentFilter) params.set("agentId", agentFilter);
+    if (symbolFilter) params.set("symbol", symbolFilter);
+    const qs = params.toString();
+    const res = await fetch(`/api/v1/mind-map/runs${qs ? `?${qs}` : ""}`);
     const j = await res.json().catch(() => ({}));
     if (!res.ok) {
       setMsg(j.error ?? "Failed to load runs");
       return;
     }
-    setRuns(j.runs ?? []);
-  }, []);
-
-  const loadDetail = useCallback(async (runId: string, opts?: { quiet?: boolean }) => {
-    const res = await fetch(`/api/v1/mind-map/runs/${runId}`);
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      if (!opts?.quiet) setMsg(j.error ?? "Load failed");
-      return null;
+    const list: RunRow[] = j.runs ?? [];
+    setRuns(list);
+    if (!symbolFilter) {
+      const syms = Array.from(
+        new Set(list.map((r) => r.symbol).filter((s): s is string => Boolean(s))),
+      ).sort();
+      setAllSymbols(syms);
     }
+  }, [filterActiveAgent, urlAgentId, activeAgent?.id, symbolFilter]);
+
+  const applyDetailPayload = useCallback((runId: string, j: {
+    cards?: CardRow[];
+    edges?: EdgeRow[];
+    run?: {
+      status?: string;
+      symbol?: string | null;
+      agentId?: string | null;
+      agentDisplayName?: string | null;
+      version?: number | null;
+    };
+  }) => {
     const cards: CardRow[] = j.cards ?? [];
     setDetail((prev) => {
       if (prev && primedRun.current === runId) {
@@ -134,10 +196,26 @@ export function MindMapClient() {
         edges: j.edges ?? [],
         status: j.run?.status,
         symbol: j.run?.symbol,
+        agentId: j.run?.agentId,
+        agentDisplayName: j.run?.agentDisplayName,
+        version: j.run?.version,
       };
     });
     return cards;
   }, []);
+
+  const loadDetail = useCallback(
+    async (runId: string, opts?: { quiet?: boolean }) => {
+      const res = await fetch(`/api/v1/mind-map/runs/${runId}`);
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (!opts?.quiet) setMsg(j.error ?? "Load failed");
+        return null;
+      }
+      return applyDetailPayload(runId, j);
+    },
+    [applyDetailPayload],
+  );
 
   useEffect(() => {
     void loadRuns();
@@ -180,44 +258,114 @@ export function MindMapClient() {
       if (lb.ok) {
         setArenaRow((lb.body.rows ?? []).find((r) => r.agentId === active.id) ?? null);
       }
+      if (urlAgentId === active.id || initialAgentId === active.id) {
+        setFilterActiveAgent(true);
+      }
     } else {
       setArenaRow(null);
     }
-  }, []);
+  }, [urlAgentId, initialAgentId]);
 
   useEffect(() => {
     void loadGamified();
   }, [loadGamified]);
 
+  // Default: filter to the active agent once known (roadmap: per-bot canvas).
+  useEffect(() => {
+    if (!activeAgent) return;
+    if (initialAgentId || urlAgentId) {
+      setFilterActiveAgent(true);
+      return;
+    }
+    setFilterActiveAgent(true);
+  }, [activeAgent?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (!selectedId) {
       setDetail(null);
       primedRun.current = null;
+      setFocusId(null);
       return;
     }
     primedRun.current = null;
     seenFills.current = new Set();
     void (async () => {
       const cards = await loadDetail(selectedId);
-      // Seed existing fills so only *new* fills after watch starts animate.
       if (cards) {
         for (const c of cards) {
           if (c.cardType === "PnLUpdate") seenFills.current.add(c.id);
         }
+        if (focusId && !cards.some((c) => c.id === focusId)) {
+          setFocusId(null);
+        }
       }
       primedRun.current = selectedId;
     })();
-  }, [selectedId, loadDetail]);
+  }, [selectedId, loadDetail]); // eslint-disable-line react-hooks/exhaustive-deps -- focus validated after load
 
-  // Live poll: refresh runs + selected run so fills appear as the worker appends cards.
+  // Prefer SSE for the selected run; fall back to 2s poll.
   useEffect(() => {
-    if (!live) return;
-    const id = window.setInterval(() => {
-      void loadRuns();
-      if (selectedId) void loadDetail(selectedId, { quiet: true });
-    }, 2000);
-    return () => window.clearInterval(id);
-  }, [live, selectedId, loadRuns, loadDetail]);
+    if (!live || !selectedId) {
+      setStreamMode("off");
+      return;
+    }
+
+    let cancelled = false;
+    let es: EventSource | null = null;
+    let pollId: number | null = null;
+
+    const startPoll = () => {
+      setStreamMode("poll");
+      pollId = window.setInterval(() => {
+        void loadRuns();
+        void loadDetail(selectedId, { quiet: true });
+      }, 2000);
+    };
+
+    try {
+      es = new EventSource(`/api/v1/mind-map/runs/${selectedId}/stream`);
+      es.addEventListener("open", () => {
+        if (!cancelled) setStreamMode("sse");
+      });
+      es.addEventListener("run", (ev) => {
+        if (cancelled) return;
+        try {
+          const j = JSON.parse((ev as MessageEvent).data) as {
+            cards?: CardRow[];
+            edges?: EdgeRow[];
+            run?: RunDetail & { id?: string };
+          };
+          applyDetailPayload(selectedId, j);
+          void loadRuns();
+        } catch {
+          /* ignore malformed frames */
+        }
+      });
+      es.onerror = () => {
+        es?.close();
+        es = null;
+        if (!cancelled && !pollId) startPoll();
+      };
+      // Safety: if SSE never opens cleanly, poll after a short wait.
+      window.setTimeout(() => {
+        if (!cancelled && streamMode === "off" && !pollId) {
+          // still waiting — keep SSE; runs list still refreshes via poll fallback on error only
+        }
+      }, 2500);
+    } catch {
+      startPoll();
+    }
+
+    // Always refresh the runs rail on an interval even under SSE.
+    const runsPoll = window.setInterval(() => void loadRuns(), 4000);
+
+    return () => {
+      cancelled = true;
+      es?.close();
+      if (pollId) window.clearInterval(pollId);
+      window.clearInterval(runsPoll);
+    };
+  }, [live, selectedId, loadRuns, loadDetail, applyDetailPayload]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Animate +amount when a new PnLUpdate lands on the watched run.
   useEffect(() => {
@@ -237,6 +385,48 @@ export function MindMapClient() {
       }, 1900);
     }
   }, [detail, selectedId]);
+
+  function selectRun(runId: string) {
+    setSelectedId(runId);
+    setFocusId(null);
+    syncUrl({
+      runId,
+      focus: null,
+      agentId: filterActiveAgent ? (urlAgentId || activeAgent?.id || null) : null,
+      symbol: symbolFilter || null,
+    });
+  }
+
+  function selectFocus(cardId: string | null) {
+    setFocusId(cardId);
+    syncUrl({
+      runId: selectedId,
+      focus: cardId,
+      agentId: filterActiveAgent ? (urlAgentId || activeAgent?.id || null) : null,
+      symbol: symbolFilter || null,
+    });
+  }
+
+  function toggleFilterActive(next: boolean) {
+    setFilterActiveAgent(next);
+    const agentId = next ? (activeAgent?.id ?? urlAgentId) : null;
+    syncUrl({
+      runId: selectedId,
+      focus: focusId,
+      agentId,
+      symbol: symbolFilter || null,
+    });
+  }
+
+  function changeSymbol(sym: string) {
+    setSymbolFilter(sym);
+    syncUrl({
+      runId: selectedId,
+      focus: focusId,
+      agentId: filterActiveAgent ? (urlAgentId || activeAgent?.id || null) : null,
+      symbol: sym || null,
+    });
+  }
 
   async function triggerTick() {
     setMsg(null);
@@ -264,9 +454,20 @@ export function MindMapClient() {
       }, 0),
     [fillCards],
   );
+  const focusCard = useMemo(
+    () => detail?.cards.find((c) => c.id === focusId) ?? null,
+    [detail, focusId],
+  );
+
+  const symbolOptions = useMemo(() => {
+    if (symbolFilter && !allSymbols.includes(symbolFilter)) {
+      return [...allSymbols, symbolFilter].sort();
+    }
+    return allSymbols;
+  }, [allSymbols, symbolFilter]);
 
   return (
-    <main style={{ maxWidth: 1100, margin: "2rem auto", padding: "0 1.25rem", position: "relative" }}>
+    <main style={{ maxWidth: 1200, margin: "2rem auto", padding: "0 1.25rem", position: "relative" }}>
       <div
         aria-hidden
         style={{
@@ -322,11 +523,12 @@ export function MindMapClient() {
               alignSelf: "center",
               borderColor: live ? "color-mix(in srgb, var(--ok) 50%, var(--border))" : undefined,
             }}
+            title={live ? `Live · ${streamMode}` : "Paused"}
           >
             {live ? (
               <>
                 <span className="mm-live-dot" style={{ marginRight: 8, verticalAlign: "middle" }} />
-                Live following
+                Live following{streamMode === "sse" ? " · SSE" : streamMode === "poll" ? " · poll" : ""}
               </>
             ) : (
               "Live paused"
@@ -334,7 +536,7 @@ export function MindMapClient() {
           </button>
         </div>
 
-        <div className="row" style={{ gap: "0.5rem", marginBottom: "1rem" }}>
+        <div className="row" style={{ gap: "0.5rem", marginBottom: "1rem", flexWrap: "wrap" }}>
           <button
             className="btn"
             type="button"
@@ -343,6 +545,26 @@ export function MindMapClient() {
           >
             Run strategy tick
           </button>
+          <label className="mm-filter-toggle">
+            <input
+              type="checkbox"
+              checked={filterActiveAgent}
+              onChange={(e) => toggleFilterActive(e.target.checked)}
+              disabled={!activeAgent && !urlAgentId}
+            />
+            Active agent only
+          </label>
+          <label className="mm-filter-select">
+            <span className="muted">Symbol</span>
+            <select value={symbolFilter} onChange={(e) => changeSymbol(e.target.value)}>
+              <option value="">All</option>
+              {symbolOptions.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
 
         {msg ? (
@@ -399,7 +621,7 @@ export function MindMapClient() {
           onQueueTick={() => void triggerTick()}
         />
 
-        <div className="mm-layout">
+        <div className={`mm-layout${focusCard ? " mm-layout--drawer" : ""}`}>
           <section className="card" style={{ padding: "0.85rem" }}>
             <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Strategy runs</h2>
             <p className="muted" style={{ marginTop: 0, fontSize: "0.8rem" }}>
@@ -413,7 +635,7 @@ export function MindMapClient() {
                     <button
                       type="button"
                       className={`mm-run-btn${selected ? " is-selected" : ""}`}
-                      onClick={() => setSelectedId(r.id)}
+                      onClick={() => selectRun(r.id)}
                     >
                       <div className="row" style={{ justifyContent: "space-between", marginBottom: 2 }}>
                         <strong style={{ fontSize: "0.95rem" }}>{r.symbol ?? "—"}</strong>
@@ -428,6 +650,12 @@ export function MindMapClient() {
                           {r.status}
                         </span>
                       </div>
+                      {r.agentDisplayName ? (
+                        <div className="mm-run-agent">
+                          {r.agentDisplayName}
+                          {r.version != null ? ` · v${r.version}` : ""}
+                        </div>
+                      ) : null}
                       <div style={{ fontSize: "0.78rem", color: "var(--muted)" }}>
                         {new Date(r.createdAt).toLocaleString()}
                       </div>
@@ -446,27 +674,35 @@ export function MindMapClient() {
             ) : null}
           </section>
 
-          <section className="card" style={{ position: "relative" }}>
-            <div className="row" style={{ justifyContent: "space-between", marginBottom: "0.75rem" }}>
+          <section className="card mm-canvas-panel" style={{ position: "relative" }}>
+            <div className="row" style={{ justifyContent: "space-between", marginBottom: "0.75rem", gap: "0.5rem", flexWrap: "wrap" }}>
               <h2 style={{ marginTop: 0, marginBottom: 0, fontSize: "1.05rem" }}>
                 {selectedId
-                  ? `Decision chain${detail?.symbol ? ` · ${detail.symbol}` : ""}`
-                  : "Decision chain"}
+                  ? `Decision canvas${detail?.symbol ? ` · ${detail.symbol}` : ""}`
+                  : "Decision canvas"}
               </h2>
-              {detail?.status ? (
-                <span className="muted" style={{ fontSize: "0.8rem" }}>
-                  {detail.status}
-                </span>
-              ) : null}
+              <div className="row" style={{ gap: "0.65rem", alignItems: "center" }}>
+                {detail?.agentDisplayName ? (
+                  <span className="muted" style={{ fontSize: "0.8rem" }}>
+                    {detail.agentDisplayName}
+                    {detail.version != null ? ` · v${detail.version}` : ""}
+                  </span>
+                ) : null}
+                {detail?.status ? (
+                  <span className="muted" style={{ fontSize: "0.8rem" }}>
+                    {detail.status}
+                  </span>
+                ) : null}
+              </div>
             </div>
 
             {!selectedId ? (
               <p className="muted">Select a run to follow the bot’s reasoning and fills in real time.</p>
             ) : !detail ? (
-              <p className="muted">Loading decision chain…</p>
+              <p className="muted">Loading decision canvas…</p>
             ) : (
               <>
-                <div className="mm-pipeline" style={{ marginBottom: "1rem" }}>
+                <div className="mm-pipeline" style={{ marginBottom: "0.85rem" }}>
                   {PIPELINE.map((step, i) => {
                     const st = stageState(typeSet, step.key);
                     return (
@@ -484,47 +720,22 @@ export function MindMapClient() {
                   })}
                 </div>
 
-                {detail.edges.length > 0 ? (
-                  <details style={{ marginBottom: "0.85rem" }}>
-                    <summary className="muted" style={{ fontSize: "0.8rem", cursor: "pointer" }}>
-                      Causal transitions ({detail.edges.length})
-                    </summary>
-                    <ul style={{ paddingLeft: "1.1rem", margin: "0.4rem 0 0", fontSize: "0.85rem" }}>
-                      {detail.edges.map((e) => {
-                        const from =
-                          detail.cards.find((c) => c.id === e.fromCardId)?.title ?? e.fromCardId.slice(0, 8);
-                        const to =
-                          detail.cards.find((c) => c.id === e.toCardId)?.title ?? e.toCardId.slice(0, 8);
-                        return (
-                          <li key={e.id} style={{ marginBottom: "0.2rem" }}>
-                            <span className="muted">{e.kind}</span> · {from} → {to}
-                            {e.label ? ` (${e.label})` : ""}
-                            {e.weight != null ? ` · p=${e.weight}` : ""}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </details>
-                ) : null}
-
-                <div className="mm-chain">
-                  {detail.cards.map((c, i) => (
-                    <div key={c.id}>
-                      {i > 0 ? <div className="mm-chain-connector" aria-hidden /> : null}
-                      <CardView
-                        card={c}
-                        enter={enteringIds.has(c.id)}
-                        emphasize={c.cardType === "PnLUpdate" && enteringIds.has(c.id)}
-                      />
-                    </div>
-                  ))}
-                </div>
                 {detail.cards.length === 0 ? (
                   <p className="muted">This run has no cards yet — keep live following on.</p>
-                ) : null}
+                ) : (
+                  <MindMapCanvas
+                    cards={detail.cards}
+                    edges={detail.edges}
+                    focusId={focusId}
+                    enteringIds={enteringIds}
+                    onSelectCard={selectFocus}
+                  />
+                )}
               </>
             )}
           </section>
+
+          {focusCard ? <ReasoningDrawer card={focusCard} onClose={() => selectFocus(null)} /> : null}
         </div>
       </div>
 

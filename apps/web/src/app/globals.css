@@ -248,11 +248,181 @@ button {
   display: grid;
   gap: 1rem;
   grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  align-items: start;
+}
+.mm-layout--drawer {
+  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr) minmax(260px, 320px);
+}
+@media (max-width: 1100px) {
+  .mm-layout--drawer {
+    grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  }
+  .mm-layout--drawer .mm-drawer {
+    grid-column: 1 / -1;
+  }
 }
 @media (max-width: 800px) {
-  .mm-layout {
+  .mm-layout,
+  .mm-layout--drawer {
     grid-template-columns: 1fr;
   }
+}
+.mm-run-agent {
+  font-size: 0.78rem;
+  color: color-mix(in srgb, var(--accent) 75%, var(--muted));
+  margin-bottom: 2px;
+}
+.mm-filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  user-select: none;
+}
+.mm-filter-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+.mm-filter-select select {
+  background: #0b1018;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.35rem 0.55rem;
+}
+.mm-canvas-panel {
+  min-height: 420px;
+}
+.mm-canvas {
+  height: min(62vh, 560px);
+  min-height: 320px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #070b12;
+}
+.mm-flow-card {
+  width: 180px;
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+  border-radius: 10px;
+  padding: 0.55rem 0.65rem;
+  background: #0b1018;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+  font-size: 0.8rem;
+}
+.mm-flow-card.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.mm-flow-card.is-fill {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--ok) 14%, #0b1018), #0b1018);
+}
+.mm-flow-card-stage {
+  font-size: 0.65rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+.mm-flow-card-title {
+  font-weight: 600;
+  margin-top: 0.15rem;
+  line-height: 1.25;
+}
+.mm-flow-card-summary {
+  color: var(--muted);
+  font-size: 0.75rem;
+  margin-top: 0.2rem;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.react-flow__edge-path {
+  stroke: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+.mm-edge-alt .react-flow__edge-path {
+  stroke-dasharray: 4 4;
+  stroke: var(--muted);
+}
+.mm-drawer {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  padding: 0.9rem 1rem 1rem;
+  max-height: min(70vh, 640px);
+  overflow: auto;
+  position: sticky;
+  top: 1rem;
+}
+.mm-drawer-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: flex-start;
+  margin-bottom: 0.75rem;
+}
+.mm-drawer-kicker {
+  font-size: 0.68rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.mm-drawer-title {
+  margin: 0.15rem 0 0;
+  font-size: 1.05rem;
+  letter-spacing: -0.01em;
+}
+.mm-drawer-section {
+  margin-bottom: 0.85rem;
+}
+.mm-drawer-section h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.mm-drawer-section ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.88rem;
+}
+.mm-drawer-kv {
+  margin: 0;
+}
+.mm-drawer-kv-row {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  gap: 0.35rem 0.65rem;
+  font-size: 0.85rem;
+  padding: 0.15rem 0;
+}
+.mm-drawer-kv-row dt {
+  color: var(--muted);
+}
+.mm-drawer-kv-row dd {
+  margin: 0;
+  word-break: break-word;
+}
+.mm-drawer-raw {
+  margin-top: 0.5rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.5rem;
+}
+.mm-drawer-raw summary {
+  cursor: pointer;
+  font-size: 0.75rem;
+}
+.mm-drawer-raw pre {
+  font-size: 0.72rem;
+  overflow: auto;
+  margin: 0.35rem 0 0;
+  max-height: 200px;
 }
 
 /* Getting Started — same pipeline / chain language as the V2 mind map */
