@@ -17,6 +17,7 @@ type Workspace = {
 
 const SURFACE_BLURBS: Record<(typeof DASHBOARD_PRIMARY_NAV)[number]["href"], string> = {
   "/dashboard/floor": "Live trading floor — Hire, Modify, Fire quants.",
+  "/dashboard/committee": "Steering Committee — you are Board President on HR.",
   "/dashboard/legacies": "Wall of Legacies — retired quants (recoverable).",
   "/dashboard/arena": "Mode-honest leaderboards by hit-rate and profit volume.",
   "/dashboard/connect/webull": "Broker onboarding — risk, budget, market data, Webull.",

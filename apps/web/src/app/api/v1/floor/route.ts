@@ -21,7 +21,7 @@ export async function GET() {
 
   await lazyBackfillAgentsFromProfiles(ws.id);
 
-  const [agents, bots, runningCount] = await Promise.all([
+  const [agents, bots, runningCount, pendingHr] = await Promise.all([
     prisma.agent.findMany({
       where: { workspaceId: ws.id, archivedAt: null },
       orderBy: { updatedAt: "desc" },
@@ -45,7 +45,19 @@ export async function GET() {
     }),
     prisma.botInstance.findMany({ where: { workspaceId: ws.id } }),
     countRunningBots(ws.id),
+    prisma.committeeHrProposal.findMany({
+      where: { workspaceId: ws.id, status: "pending", agentId: { not: null } },
+      select: { agentId: true, action: true, id: true },
+      orderBy: { createdAt: "desc" },
+    }),
   ]);
+
+  const pendingHrByAgent = new Map<string, { action: string; proposalId: string }>();
+  for (const p of pendingHr) {
+    if (p.agentId && !pendingHrByAgent.has(p.agentId)) {
+      pendingHrByAgent.set(p.agentId, { action: p.action, proposalId: p.id });
+    }
+  }
 
   const botByAgent = new Map<string, (typeof bots)[number]>();
   for (const b of bots) {
@@ -91,6 +103,7 @@ export async function GET() {
         isActive: Boolean(a.strategyProfile?.isActive),
         botStatus: (bot?.status === "running" ? "running" : "stopped") as "running" | "stopped",
         botInstanceId: bot?.id ?? null,
+        pendingHr: pendingHrByAgent.get(a.id) ?? null,
         metrics: a.metricSnapshots.map(serializeSnapshot),
         tapePeek: peek,
         spark,

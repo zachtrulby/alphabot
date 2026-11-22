@@ -93,6 +93,8 @@ model Workspace {
   agents                      Agent[]
   agentTradeOutcomes          AgentTradeOutcome[]
   shadowOpenLots              ShadowOpenLot[]
+  committeeHrProposals        CommitteeHrProposal[]
+  committeeTradingDecisions   CommitteeTradingDecision[]
   createdAt                   DateTime           @default(now())
   updatedAt                   DateTime           @updatedAt
 }
@@ -231,10 +233,12 @@ model Agent {
   tradeOutcomes     AgentTradeOutcome[]
   shadowOpenLots    ShadowOpenLot[]
   strategyProfile   StrategyProfile?
-  botInstances      BotInstance[]
-  botRuns           BotRun[]
-  createdAt         DateTime               @default(now())
-  updatedAt         DateTime               @updatedAt
+  botInstances           BotInstance[]
+  botRuns                BotRun[]
+  committeeHrProposals   CommitteeHrProposal[]
+  committeeTradingDecisions CommitteeTradingDecision[]
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
 
   @@unique([workspaceId, slug])
   @@index([workspaceId])
@@ -494,6 +498,57 @@ model AuditEvent {
   createdAt DateTime @default(now())
 
   @@index([userId])
+}
+
+/// Board → President HR gate (Hire / Modify / Fire). Never auto-executes.
+model CommitteeHrProposal {
+  id             String     @id @default(cuid())
+  workspaceId    String
+  workspace      Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// hire | modify | fire
+  action         String
+  /// pending | cleared | rejected | executed
+  status         String     @default("pending")
+  agentId        String?
+  agent          Agent?     @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  /// Hire/Modify payload: { displayName?, config?, changeSummary? }
+  payloadJson    Json?
+  /// Required for fire proposals.
+  rationale      String?    @db.Text
+  /// board | system
+  createdBy      String     @default("board")
+  resolvedByUserId String?
+  resolvedAt     DateTime?
+  resolutionNote String?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@index([workspaceId, status, createdAt])
+  @@index([agentId, status])
+}
+
+/// Board-owned trading evaluations — no President vote required.
+model CommitteeTradingDecision {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  agentId     String?
+  agent       Agent?    @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  /// pause | resume | note | reduce_notional
+  kind        String
+  /// open | applied | dismissed
+  status      String    @default("open")
+  summary     String
+  detail      String?   @db.Text
+  payloadJson Json?
+  /// board | system
+  createdBy   String    @default("board")
+  appliedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([workspaceId, status, createdAt])
+  @@index([agentId, status])
 }
 
 model OhlcvBar {

@@ -248,6 +248,9 @@ export function FloorClient() {
         <button className="btn" type="button" onClick={() => openHire(BASIC_STRATEGY_SEED)}>
           Hire quant
         </button>
+        <Link className="btn btn-ghost" href="/dashboard/committee">
+          Committee →
+        </Link>
         <Link className="btn btn-ghost" href="/dashboard/legacies">
           Wall of Legacies →
         </Link>
