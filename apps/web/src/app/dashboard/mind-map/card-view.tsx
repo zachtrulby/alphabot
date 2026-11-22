@@ -311,7 +311,7 @@ export function CardView({
       <Body card={card} />
       <details style={{ marginTop: "0.35rem" }}>
         <summary className="muted" style={{ fontSize: "0.75rem", cursor: "pointer" }}>
-          raw
+          Raw payload (advanced)
         </summary>
         <pre style={{ fontSize: "0.72rem", overflow: "auto", margin: "0.35rem 0 0" }}>
           {JSON.stringify(card.payloadJson, null, 2)}

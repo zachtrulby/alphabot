@@ -10,11 +10,13 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const take = Math.min(50, Math.max(1, Number(searchParams.get("take")) || 30));
   const agentId = searchParams.get("agentId");
+  const symbol = searchParams.get("symbol");
 
   const runs = await prisma.botRun.findMany({
     where: {
       workspaceId: ws.id,
       ...(agentId ? { agentId } : {}),
+      ...(symbol ? { symbol } : {}),
     },
     orderBy: { createdAt: "desc" },
     take,
