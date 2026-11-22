@@ -29,11 +29,35 @@ type BoardReport = {
   createdAt: string;
 };
 
+type BoardDirective = {
+  id: string;
+  kind: string;
+  status: string;
+  summary: string;
+  detail: string | null;
+  agentDisplayName: string | null;
+  createdAt: string;
+};
+
+type FloorTone = {
+  sentiment: string;
+  profitUsd: number;
+  decisionCount: number;
+  tradeCount: number;
+  agentCount: number;
+  stakeholderLine: string;
+};
+
+type CannedReport = { id: string; title: string; body: string };
+
 export function OfficeClient() {
   const router = useRouter();
-  const [tab, setTab] = useState<"reports" | "candidates">("candidates");
+  const [tab, setTab] = useState<"inbox" | "reports" | "candidates">("inbox");
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [reports, setReports] = useState<BoardReport[]>([]);
+  const [directives, setDirectives] = useState<BoardDirective[]>([]);
+  const [floorTone, setFloorTone] = useState<FloorTone | null>(null);
+  const [canned, setCanned] = useState<CannedReport[]>([]);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
@@ -41,11 +65,16 @@ export function OfficeClient() {
   const [disabled, setDisabled] = useState(false);
 
   const refresh = useCallback(async () => {
-    const [c, r] = await Promise.all([
+    const [c, r, inbox] = await Promise.all([
       api<{ candidates: Candidate[] }>("/api/v1/office/candidates"),
       api<{ reports: BoardReport[] }>("/api/v1/office/reports"),
+      api<{
+        floor: FloorTone;
+        directives: BoardDirective[];
+        cannedReports: CannedReport[];
+      }>("/api/v1/office/inbox"),
     ]);
-    if (c.status === 404 || r.status === 404) {
+    if (c.status === 404 || r.status === 404 || inbox.status === 404) {
       setDisabled(true);
       setMsg("Gamified agents are off for this workspace.");
       return;
@@ -54,10 +83,17 @@ export function OfficeClient() {
     if (c.ok) setCandidates(c.body.candidates ?? []);
     else setMsg(errText(c.body.error));
     if (r.ok) setReports(r.body.reports ?? []);
+    if (inbox.ok) {
+      setFloorTone(inbox.body.floor ?? null);
+      setDirectives(inbox.body.directives ?? []);
+      setCanned(inbox.body.cannedReports ?? []);
+    }
   }, []);
 
   useEffect(() => {
     void refresh();
+    const t = setInterval(() => void refresh(), 12_000);
+    return () => clearInterval(t);
   }, [refresh]);
 
   async function hire(c: Candidate, mode: "hire" | "propose") {
@@ -120,6 +156,53 @@ export function OfficeClient() {
     void refresh();
   }
 
+  async function applyDirective(id: string) {
+    setBusy(true);
+    setMsg(null);
+    const res = await api("/api/v1/office/inbox", {
+      method: "POST",
+      json: { action: "apply_directive", decisionId: id },
+    });
+    setBusy(false);
+    if (!res.ok) {
+      setMsg(errText(res.body.error));
+      return;
+    }
+    setMsg("Board directive executed.");
+    void refresh();
+  }
+
+  async function dismissDirective(id: string) {
+    setBusy(true);
+    const res = await api("/api/v1/office/inbox", {
+      method: "POST",
+      json: { action: "dismiss_directive", decisionId: id },
+    });
+    setBusy(false);
+    if (!res.ok) {
+      setMsg(errText(res.body.error));
+      return;
+    }
+    setMsg("Directive dismissed.");
+    void refresh();
+  }
+
+  async function sendCanned(cannedId: string) {
+    setBusy(true);
+    const res = await api<{ report?: BoardReport }>("/api/v1/office/inbox", {
+      method: "POST",
+      json: { action: "send_canned", cannedId, send: true },
+    });
+    setBusy(false);
+    if (!res.ok) {
+      setMsg(errText(res.body.error));
+      return;
+    }
+    setMsg("Canned stakeholder packet sent to Boardroom.");
+    setTab("reports");
+    void refresh();
+  }
+
   if (disabled) {
     return (
       <main className="ag-shell office-shell">
@@ -139,7 +222,8 @@ export function OfficeClient() {
             Manager’s Office
           </h1>
           <p className="muted" style={{ margin: "0.35rem 0 0", maxWidth: "40rem" }}>
-            Console for board reports and hiring candidates from Monte Carlo Universe performance.
+            Act on board directives, send stakeholder packets upstairs, and hire from MC Universe
+            composites. Board tone pivots off Floor-wide net P/L.
           </p>
         </div>
         <div className="row" style={{ gap: "0.5rem", alignItems: "flex-start", flexWrap: "wrap" }}>
@@ -155,7 +239,20 @@ export function OfficeClient() {
         <Link className="btn btn-ghost" href="/dashboard/floor">
           ← Floor
         </Link>
+        <Link className="btn btn-ghost" href="/dashboard/committee">
+          Boardroom →
+        </Link>
         <div className="office-tabs" role="tablist" aria-label="Office console">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "inbox"}
+            className={`office-tab${tab === "inbox" ? " is-active" : ""}`}
+            onClick={() => setTab("inbox")}
+          >
+            From the board
+            {directives.length > 0 ? ` (${directives.length})` : ""}
+          </button>
           <button
             type="button"
             role="tab"
@@ -188,6 +285,99 @@ export function OfficeClient() {
             office://manager/{tab}
           </span>
         </div>
+
+        {tab === "inbox" ? (
+          <div className="office-pane">
+            {floorTone ? (
+              <p style={{ marginTop: 0 }}>
+                Board sentiment:{" "}
+                <strong className={floorTone.sentiment === "bearish" ? "bad" : floorTone.sentiment === "bullish" ? "ok" : "warn"}>
+                  {floorTone.sentiment}
+                </strong>
+                {" · "}
+                Floor net{" "}
+                <strong className={floorTone.profitUsd >= 0 ? "ok" : "bad"}>
+                  {formatUsd(floorTone.profitUsd)}
+                </strong>
+                {" · "}
+                <span className="muted" style={{ fontSize: "0.85rem" }}>
+                  {floorTone.stakeholderLine}
+                </span>
+              </p>
+            ) : null}
+
+            <h2 style={{ fontSize: "1rem" }}>Directives to execute</h2>
+            {directives.length === 0 ? (
+              <p className="muted">No open board messages. Refresh after Floor ticks land P/L.</p>
+            ) : (
+              <ul className="office-cand-list">
+                {directives.map((d) => (
+                  <li key={d.id} className="office-cand">
+                    <div>
+                      <h2 style={{ margin: 0, fontSize: "1.05rem" }}>{d.summary}</h2>
+                      <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.85rem" }}>
+                        <span className="ag-pill">{d.kind}</span>
+                        {d.agentDisplayName ? ` · ${d.agentDisplayName}` : ""}
+                      </p>
+                      {d.detail ? (
+                        <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.85rem" }}>
+                          {d.detail}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="row" style={{ gap: "0.4rem", flexWrap: "wrap" }}>
+                      <button
+                        className="btn"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void applyDirective(d.id)}
+                      >
+                        Execute
+                      </button>
+                      <button
+                        className="btn btn-ghost"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void dismissDirective(d.id)}
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <h2 style={{ marginTop: "1.25rem", fontSize: "1rem" }}>Canned reports upstairs</h2>
+            <p className="muted" style={{ fontSize: "0.85rem" }}>
+              Board still briefs stakeholders. Send a packet automatically tuned to Floor success/failure.
+            </p>
+            <ul className="office-cand-list">
+              {canned.map((c) => (
+                <li key={c.id} className="office-cand">
+                  <div>
+                    <h2 style={{ margin: 0, fontSize: "1.05rem" }}>{c.title}</h2>
+                    <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.85rem" }}>
+                      {c.body.slice(0, 180)}
+                      {c.body.length > 180 ? "…" : ""}
+                    </p>
+                  </div>
+                  <button
+                    className="btn"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void sendCanned(c.id)}
+                  >
+                    Send now
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <button className="btn btn-ghost" type="button" disabled={busy} onClick={() => void refresh()}>
+              Refresh inbox
+            </button>
+          </div>
+        ) : null}
 
         {tab === "candidates" ? (
           <div className="office-pane">
@@ -237,7 +427,7 @@ export function OfficeClient() {
               Refresh roster
             </button>
           </div>
-        ) : (
+        ) : tab === "reports" ? (
           <div className="office-pane">
             <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Compose report</h2>
             <label className="muted" htmlFor="rpt-title">
@@ -312,7 +502,7 @@ export function OfficeClient() {
               </ul>
             )}
           </div>
-        )}
+        ) : null}
       </section>
     </main>
   );
