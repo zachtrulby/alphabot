@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-/** V2 primary product surfaces — Floor is home; Legacies holds Fired quants. */
+/** V2 primary product surfaces — Floor is home; Committee is the board room. */
 export const DASHBOARD_PRIMARY_NAV = [
   { href: "/dashboard/floor", label: "Floor", match: "/dashboard/floor" },
+  { href: "/dashboard/committee", label: "Committee", match: "/dashboard/committee" },
   { href: "/dashboard/legacies", label: "Legacies", match: "/dashboard/legacies" },
   { href: "/dashboard/arena", label: "Arena", match: "/dashboard/arena" },
   { href: "/dashboard/connect/webull", label: "Connect", match: "/dashboard/connect" },

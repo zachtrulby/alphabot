@@ -74,6 +74,23 @@ export async function startBotForAgent(input: {
     return { ok: false, error: "Turn off the kill switch first.", status: 409 };
   }
 
+  const pendingHr = await prisma.committeeHrProposal.findFirst({
+    where: {
+      workspaceId: input.workspaceId,
+      agentId: input.agentId,
+      status: "pending",
+      action: { in: ["fire", "modify"] },
+    },
+    select: { id: true, action: true },
+  });
+  if (pendingHr) {
+    return {
+      ok: false,
+      error: `HR ${pendingHr.action} proposal awaits Board President clearance before trading resumes.`,
+      status: 409,
+    };
+  }
+
   const agent = await prisma.agent.findFirst({
     where: { id: input.agentId, workspaceId: input.workspaceId, archivedAt: null },
     include: {

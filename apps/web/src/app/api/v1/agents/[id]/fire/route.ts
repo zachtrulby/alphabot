@@ -69,6 +69,17 @@ export async function POST(req: Request, ctx: Ctx) {
       data: { archivedAt: new Date() },
     });
 
+    // President direct Fire supersedes open board HR proposals for this quant.
+    await tx.committeeHrProposal.updateMany({
+      where: { workspaceId: ws.id, agentId: id, status: "pending" },
+      data: {
+        status: "rejected",
+        resolvedByUserId: session.user!.id,
+        resolvedAt: new Date(),
+        resolutionNote: "Superseded by Board President direct Fire",
+      },
+    });
+
     await tx.auditEvent.create({
       data: {
         userId: session.user!.id,
