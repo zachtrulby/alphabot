@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@alphabot/db";
 import {
+  PAPER_AGENT_PAUSE_LOSS_USD,
   evaluateOrderIntent,
   isLiveMode,
   recommendLossLimit,
@@ -14,7 +15,7 @@ import { checkQuote, quoteAgeMs, quoteMid, quoteSpreadBps, type MarketDataPort }
 import type { Queue } from "bullmq";
 import { CardChain, json } from "./lib/cards.js";
 import { getActiveBroker, getMarketData } from "./lib/connections.js";
-import { buildPolicyContext, loadLiveState, type LiveState } from "./lib/state.js";
+import { agentPaperPnlUsd, buildPolicyContext, loadLiveState, type LiveState } from "./lib/state.js";
 import { MAX_QUOTE_AGE_MS, MAX_SPREAD_BPS, getQuote, type SignalMeta } from "./execution.js";
 
 export type SignalTickInput = { workspaceId: string; botInstanceId?: string | null; symbol?: string | null };
@@ -54,6 +55,50 @@ export async function processSignalTick(prisma: PrismaClient, executionQueue: Qu
   }
 
   const botInstanceId = await ensureBotInstance(prisma, ws.id, boundBot?.id ?? input.botInstanceId ?? null, agentRef);
+
+  // Paper drawdown floor: trading autonomy — pause without President when agent bleed clears the floor.
+  if (mode === "paper" && agentRef?.agentId) {
+    const paperPnl = await agentPaperPnlUsd(prisma, ws.id, agentRef.agentId);
+    if (paperPnl <= -PAPER_AGENT_PAUSE_LOSS_USD) {
+      await prisma.botInstance.update({
+        where: { id: botInstanceId },
+        data: { status: "stopped", agentId: agentRef.agentId },
+      });
+      const openPause = await prisma.committeeTradingDecision.findFirst({
+        where: {
+          workspaceId: ws.id,
+          agentId: agentRef.agentId,
+          kind: "pause",
+          status: { in: ["open", "applied"] },
+          createdAt: { gte: new Date(Date.now() - 86_400_000) },
+        },
+      });
+      if (!openPause) {
+        await prisma.committeeTradingDecision.create({
+          data: {
+            workspaceId: ws.id,
+            kind: "pause",
+            status: "applied",
+            agentId: agentRef.agentId,
+            summary: `Auto-pause — paper P/L $${paperPnl.toFixed(2)} ≤ −$${PAPER_AGENT_PAUSE_LOSS_USD}`,
+            detail:
+              "Ticker House risk floor: paper drawdown breached the agent pause threshold. Board trading autonomy applied pause (HR unchanged). Rehire/resume only after review; Live still requires readiness + President path for HR.",
+            payloadJson: { paperPnlUsd: paperPnl, pauseLossUsd: PAPER_AGENT_PAUSE_LOSS_USD, auto: true },
+            createdBy: "board",
+            appliedAt: new Date(),
+          },
+        });
+      }
+      await prisma.auditEvent.create({
+        data: {
+          userId: ws.userId,
+          action: "paper_drawdown_auto_pause",
+          metaJson: { agentId: agentRef.agentId, paperPnlUsd: paperPnl, botInstanceId },
+        },
+      });
+      return { paused: "paper_drawdown", paperPnlUsd: paperPnl };
+    }
+  }
 
   if (!profileRow) {
     const chain = await CardChain.start(prisma, {
@@ -257,17 +302,31 @@ async function tickSymbol(
     symbol,
     price: quoteMid(quote),
     paperDeployedUsd: live ? undefined : deployedUsd,
+    agentId: c.agentId,
   });
-  const decision = evaluateOrderIntent({ symbol, side: sig.action, notionalUsd: notional }, profile, ctx);
+  // Paper sizing: leave headroom under the pause floor so a single fill cannot jump past −$100.
+  let sizedNotional = notional;
+  if (mode === "paper" && sig.action === "buy" && c.agentId) {
+    const agentPnl = await agentPaperPnlUsd(prisma, ws.id, c.agentId, { [symbol]: quoteMid(quote) });
+    const room = Math.max(0, PAPER_AGENT_PAUSE_LOSS_USD + agentPnl);
+    sizedNotional = Math.min(notional, room > 0 ? room : 0);
+  }
+  const decision = evaluateOrderIntent(
+    { symbol, side: sig.action, notionalUsd: sizedNotional },
+    profile,
+    ctx,
+  );
   await chain.add(
     "PolicyDecision",
     decision.ok ? "Pre-trade policy: pass" : `Pre-trade policy: blocked (${decision.code})`,
-    decision.ok ? `${decision.checks.length} checks passed for up to $${notional.toFixed(2)}.` : decision.reason,
-    json({ ...decision, notionalUsd: notional }),
+    decision.ok
+      ? `${decision.checks.length} checks passed for up to $${sizedNotional.toFixed(2)}.`
+      : decision.reason,
+    json({ ...decision, notionalUsd: sizedNotional, unsizedNotionalUsd: notional }),
   );
   if (!decision.ok) {
     // Shadow: SHADOW_MODE is not a scoring reject — resolve priors and open a would-have lot.
-    if (mode === "live_shadow" && decision.code === "SHADOW_MODE" && notional > 0) {
+    if (mode === "live_shadow" && decision.code === "SHADOW_MODE" && sizedNotional > 0) {
       try {
         const { resolveShadowLotsAndOpen } = await import("./lib/agent-metrics.js");
         await resolveShadowLotsAndOpen(prisma, {
@@ -275,13 +334,13 @@ async function tickSymbol(
           symbol,
           mid: quoteMid(quote),
           botRunId: chain.runId,
-          next: { side: sig.action, notionalUsd: notional },
+          next: { side: sig.action, notionalUsd: sizedNotional },
         });
         await chain.add(
           "OrderIntent",
-          `Shadow would ${sig.action} · $${notional.toFixed(2)}`,
+          `Shadow would ${sig.action} · $${sizedNotional.toFixed(2)}`,
           "No broker order sent. Score resolves against later quotes.",
-          json({ shadow: true, notionalUsd: notional, mid: quoteMid(quote) }),
+          json({ shadow: true, notionalUsd: sizedNotional, mid: quoteMid(quote) }),
         );
       } catch (e) {
         console.warn("[worker] shadow score dual-write failed", (e as Error).message);
@@ -291,13 +350,18 @@ async function tickSymbol(
     return { symbol, action: sig.action, blocked: decision.code };
   }
 
-  const signal: SignalMeta = { expectedEdgeBps: sig.expectedEdgeBps, sigma1h: sig.sigma1h, refMid: quoteMid(quote), reason: sig.reason };
+  const signal: SignalMeta = {
+    expectedEdgeBps: sig.expectedEdgeBps,
+    sigma1h: sig.sigma1h,
+    refMid: quoteMid(quote),
+    reason: sig.reason,
+  };
   const intent = await prisma.orderIntent.create({
     data: {
       workspaceId: ws.id,
       symbol,
       side: sig.action,
-      notionalUsd: notional,
+      notionalUsd: sizedNotional,
       status: "pending",
       urgency: sig.urgency,
       botRunId: chain.runId,

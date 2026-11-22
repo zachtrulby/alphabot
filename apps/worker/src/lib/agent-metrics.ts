@@ -6,7 +6,7 @@ import {
   botModeToMetricMode,
   computeAgentScore,
   strategyProfileSchema,
-  summarizeOutcomes,
+  summarizeLedgerOutcomes,
   type BotMode,
   type MetricMode,
   type MetricWindow,
@@ -120,7 +120,7 @@ async function upsertSnapshot(
     scopeKey: string;
     metricMode: MetricMode;
     window: (typeof WINDOWS)[number];
-    summary: ReturnType<typeof summarizeOutcomes>;
+    summary: ReturnType<typeof summarizeLedgerOutcomes>;
     unit: string;
     watermark: Date | null;
     now: Date;
@@ -194,7 +194,9 @@ export async function refreshModeSnapshots(
       if (o.side === "hold" || o.side === "buy") return pnl > 1e-9;
       return true;
     });
-    const summary = summarizeOutcomes(outcomes.map((o) => ({ hit: o.hit, pnlUsd: Number(o.pnlUsd) })));
+    const summary = summarizeLedgerOutcomes(
+      outcomes.map((o) => ({ side: o.side, hit: o.hit, pnlUsd: Number(o.pnlUsd) })),
+    );
     const watermark = outcomes.at(-1)?.resolvedAt ?? null;
     await upsertSnapshot(prisma, {
       agentId: input.agentId,
@@ -215,8 +217,8 @@ export async function refreshModeSnapshots(
       byVersion.set(o.agentVersionId, list);
     }
     for (const [versionId, versionOutcomes] of byVersion) {
-      const versionSummary = summarizeOutcomes(
-        versionOutcomes.map((o) => ({ hit: o.hit, pnlUsd: Number(o.pnlUsd) })),
+      const versionSummary = summarizeLedgerOutcomes(
+        versionOutcomes.map((o) => ({ side: o.side, hit: o.hit, pnlUsd: Number(o.pnlUsd) })),
       );
       await upsertSnapshot(prisma, {
         agentId: input.agentId,

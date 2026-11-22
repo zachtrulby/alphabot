@@ -124,6 +124,20 @@ export async function executeHrProposal(input: {
     if (!config.success) {
       return { ok: false, error: "Hire proposal missing valid config", status: 400 };
     }
+    const hirePayload = payload as {
+      hitRate?: number;
+      decisionCount?: number;
+      sourceMetricMode?: string;
+    };
+    if (typeof hirePayload.hitRate === "number") {
+      const { assertCandidateHireAllowed } = await import("./office-candidates");
+      const gate = assertCandidateHireAllowed({
+        hitRate: hirePayload.hitRate,
+        decisionCount: hirePayload.decisionCount ?? 0,
+        sourceMetricMode: hirePayload.sourceMetricMode,
+      });
+      if (!gate.ok) return { ok: false, error: gate.error, status: 403 };
+    }
     const name = payload.displayName?.trim() || config.data.name || "Board hire";
     const created = await createAgentWithVersion({
       workspaceId: input.workspaceId,

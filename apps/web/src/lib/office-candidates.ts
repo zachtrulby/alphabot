@@ -1,5 +1,14 @@
 import type { StrategyProfile } from "@alphabot/core-domain";
-import { agentVersionConfigSchema, strategyPresets } from "@alphabot/core-domain";
+import {
+  HIRE_MIN_DECISIONS,
+  HIRE_MIN_HIT_RATE,
+  agentVersionConfigSchema,
+  evaluateHireEligibility,
+  hireBlockReason,
+  meetsHireFloor,
+  strategyPresets,
+  type HireEligibility,
+} from "@alphabot/core-domain";
 import { prisma } from "./prisma";
 
 /** Given names for composite hires — sampled at random each generation. */
@@ -68,10 +77,14 @@ export type HiringCandidate = {
   background: string;
   hitRate: number;
   profitVolumeUsd: number;
+  decisionCount: number;
   monteCarloUniverseSize: number;
   sourceAgentIds: string[];
   sourceMetricMode: string;
   config: StrategyProfile;
+  hireStatus: HireEligibility;
+  hireEligible: boolean;
+  blockReason: string | null;
 };
 
 function clamp(n: number, lo: number, hi: number) {
@@ -131,9 +144,10 @@ function blendConfigs(parents: StrategyProfile[], displayName: string): Strategy
     symbols: symbols.length ? symbols : strategyPresets.conservative.symbols,
     timeframes: timeframes.length ? timeframes : strategyPresets.conservative.timeframes,
     monteCarloPaths: Math.round(avg((p) => p.monteCarloPaths)),
-    maxNotionalUsd: Math.round(avg((p) => p.maxNotionalUsd)),
+    // Paper-first: never inherit oversized experimental notionals into a fresh hire.
+    maxNotionalUsd: Math.min(1_000, Math.round(avg((p) => p.maxNotionalUsd))),
     maxDailyOrders: Math.round(avg((p) => p.maxDailyOrders)),
-    maxDrawdownPct: Math.round(avg((p) => p.maxDrawdownPct) * 10) / 10,
+    maxDrawdownPct: Math.min(12, Math.round(avg((p) => p.maxDrawdownPct) * 10) / 10),
     stdDevEntryMultiplier: Math.round(avg((p) => p.stdDevEntryMultiplier) * 100) / 100,
     sentimentWeight: Math.round(avg((p) => p.sentimentWeight) * 100) / 100,
     slippageBps: Math.round(avg((p) => p.slippageBps)),
@@ -148,17 +162,25 @@ function bioFor(input: {
   profitVolumeUsd: number;
   universe: number;
   parents: string[];
+  hireStatus: HireEligibility;
 }): string {
   const pct = (input.hitRate * 100).toFixed(1);
   const parents =
     input.parents.length > 0
       ? `Composite of ${input.parents.slice(0, 3).join(", ")}${input.parents.length > 3 ? "…" : ""}.`
       : "Seeded from Monte Carlo Universe presets pending live backtest book.";
+  const gate =
+    input.hireStatus === "seed"
+      ? " Paper-first seed — no auto Live."
+      : input.hireStatus === "eligible"
+        ? ` Clears ${(HIRE_MIN_HIT_RATE * 100).toFixed(0)}% hire floor.`
+        : ` Blocked: ${hireBlockReason(input.hireStatus) ?? "below hire floor"}.`;
   return (
     `${input.displayName} led MC Universe trials at ${pct}% hit-rate across ` +
     `~${input.universe.toLocaleString()} paths; profit volume $${Math.round(input.profitVolumeUsd).toLocaleString()}. ` +
-    parents
-  ).slice(0, 280);
+    parents +
+    gate
+  ).slice(0, 320);
 }
 
 async function existingAgentNames(workspaceId: string): Promise<Set<string>> {
@@ -180,30 +202,86 @@ function seedCandidates(names: string[]): HiringCandidate[] {
     const hitRate = [0.62, 0.58, 0.55][i]!;
     const universe = base.monteCarloPaths * (8 + i * 3);
     const profitVolumeUsd = [12_400, 9_800, 15_200][i]!;
-    const config = { ...base, name: displayName };
+    // Paper-first seeds: cap experimental size so first hires cannot bleed like a −$249 hold tape.
+    const config = {
+      ...base,
+      name: displayName,
+      maxNotionalUsd: Math.min(base.maxNotionalUsd, i === 0 ? 500 : i === 1 ? 750 : 1_000),
+      maxDrawdownPct: Math.min(base.maxDrawdownPct, i === 0 ? 5 : i === 1 ? 10 : 12),
+    };
+    const hireStatus = evaluateHireEligibility({ hitRate, decisionCount: universe, isSeed: true });
     return {
       id: `seed-${slugName(displayName)}`,
       displayName,
       hitRate,
       profitVolumeUsd,
+      decisionCount: universe,
       monteCarloUniverseSize: universe,
       sourceAgentIds: [],
-      sourceMetricMode: "backtest",
+      sourceMetricMode: "seed",
       config,
+      hireStatus,
+      hireEligible: true,
+      blockReason: null,
       background: bioFor({
         displayName,
         hitRate,
         profitVolumeUsd,
         universe,
         parents: [],
+        hireStatus,
       }),
     };
   });
 }
 
+function blockedWatchCandidates(
+  snapshots: Array<{
+    agentId: string;
+    hitRate: unknown;
+    profitVolumeUsd: unknown;
+    decisionCount: number;
+    metricMode: string;
+    agent: { displayName: string; activeVersion: { configJson: unknown } | null };
+  }>,
+): HiringCandidate[] {
+  const out: HiringCandidate[] = [];
+  for (const s of snapshots.slice(0, 3)) {
+    if (!s.agent.activeVersion) continue;
+    const hitRate = clamp(Number(s.hitRate), 0, 1);
+    const hireStatus = evaluateHireEligibility({ hitRate, decisionCount: s.decisionCount });
+    if (hireStatus === "eligible") continue;
+    const config = agentVersionConfigSchema.parse(s.agent.activeVersion.configJson);
+    out.push({
+      id: `watch-${s.agentId.slice(0, 8)}`,
+      displayName: s.agent.displayName,
+      hitRate,
+      profitVolumeUsd: Number(s.profitVolumeUsd),
+      decisionCount: s.decisionCount,
+      monteCarloUniverseSize: config.monteCarloPaths,
+      sourceAgentIds: [s.agentId],
+      sourceMetricMode: s.metricMode,
+      config: { ...config, name: s.agent.displayName },
+      hireStatus,
+      hireEligible: false,
+      blockReason: hireBlockReason(hireStatus),
+      background: bioFor({
+        displayName: s.agent.displayName,
+        hitRate,
+        profitVolumeUsd: Number(s.profitVolumeUsd),
+        universe: config.monteCarloPaths,
+        parents: [s.agent.displayName],
+        hireStatus,
+      }),
+    });
+  }
+  return out;
+}
+
 /**
  * Past-performance aggregator: highest % hit-rate snapshots (prefer backtest),
  * composite strategy configs, randomly chosen human names + truncated executive bios.
+ * Weak books below the hire floor are listed as blocked watch cards (Hire disabled).
  */
 export async function generateHiringCandidates(workspaceId: string): Promise<HiringCandidate[]> {
   const modeOrder = ["backtest", "paper", "shadow", "live"] as const;
@@ -236,8 +314,17 @@ export async function generateHiringCandidates(workspaceId: string): Promise<Hir
     }
   }
 
-  const usable = snapshots.filter((s) => s.agent.activeVersion && Number(s.hitRate) > 0);
-  if (usable.length < 2) return seedCandidates(randomCandidateNames(3, avoid));
+  const withVersion = snapshots.filter((s) => s.agent.activeVersion);
+  const usable = withVersion.filter((s) =>
+    meetsHireFloor({ hitRate: Number(s.hitRate), decisionCount: s.decisionCount }),
+  );
+  const blocked = blockedWatchCandidates(
+    withVersion.filter((s) => !meetsHireFloor({ hitRate: Number(s.hitRate), decisionCount: s.decisionCount })),
+  );
+
+  if (usable.length < 2) {
+    return [...seedCandidates(randomCandidateNames(3, avoid)), ...blocked];
+  }
 
   const ranked = usable.slice(0, 6);
   const nameCount = Math.max(3, Math.ceil(ranked.length / 2));
@@ -257,29 +344,61 @@ export async function generateHiringCandidates(workspaceId: string): Promise<Hir
       0,
       1,
     );
+    const decisionCount = Math.round(
+      parents.reduce((s, p) => s + p.decisionCount, 0) / parents.length,
+    );
     const profitVolumeUsd = parents.reduce((s, p) => s + Number(p.profitVolumeUsd), 0) / parents.length;
     const universe = Math.round(
       configs.reduce((s, c) => s + c.monteCarloPaths, 0) * (6 + hitRate * 10),
     );
     const config = blendConfigs(configs, displayName);
+    const hireStatus = evaluateHireEligibility({ hitRate, decisionCount });
     candidates.push({
       id: `cand-${slugName(displayName)}-${parents.map((p) => p.agentId.slice(0, 4)).join("")}`,
       displayName,
       hitRate,
       profitVolumeUsd,
+      decisionCount,
       monteCarloUniverseSize: universe,
       sourceAgentIds: parents.map((p) => p.agentId),
       sourceMetricMode: parents[0]!.metricMode,
       config,
+      hireStatus,
+      hireEligible: hireStatus === "eligible",
+      blockReason: hireBlockReason(hireStatus),
       background: bioFor({
         displayName,
         hitRate,
         profitVolumeUsd,
         universe,
         parents: parents.map((p) => p.agent.displayName),
+        hireStatus,
       }),
     });
   }
 
-  return candidates;
+  return [...candidates.filter((c) => c.hireEligible), ...blocked];
+}
+
+/** Server-side gate for Office hire / propose payloads. */
+export function assertCandidateHireAllowed(input: {
+  hitRate: number;
+  decisionCount: number;
+  sourceMetricMode?: string;
+}): { ok: true } | { ok: false; error: string } {
+  const isSeed = input.sourceMetricMode === "seed";
+  if (!meetsHireFloor({ hitRate: input.hitRate, decisionCount: input.decisionCount, isSeed })) {
+    const status = evaluateHireEligibility({
+      hitRate: input.hitRate,
+      decisionCount: input.decisionCount,
+      isSeed,
+    });
+    return {
+      ok: false,
+      error:
+        hireBlockReason(status) ??
+        `Candidate below hire floor (${(HIRE_MIN_HIT_RATE * 100).toFixed(0)}% hit-rate, n≥${HIRE_MIN_DECISIONS})`,
+    };
+  }
+  return { ok: true };
 }

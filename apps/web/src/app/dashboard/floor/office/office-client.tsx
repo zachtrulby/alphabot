@@ -15,9 +15,13 @@ type Candidate = {
   background: string;
   hitRate: number;
   profitVolumeUsd: number;
+  decisionCount?: number;
   monteCarloUniverseSize: number;
   sourceMetricMode: string;
   config: StrategyProfile;
+  hireStatus?: string;
+  hireEligible?: boolean;
+  blockReason?: string | null;
 };
 
 type BoardReport = {
@@ -97,6 +101,10 @@ export function OfficeClient() {
   }, [refresh]);
 
   async function hire(c: Candidate, mode: "hire" | "propose") {
+    if (c.hireEligible === false) {
+      setMsg(c.blockReason ?? "Candidate blocked until hit-rate floor clears.");
+      return;
+    }
     setBusy(true);
     setMsg(null);
     const res = await api<{ agentId?: string; proposalId?: string }>("/api/v1/office/candidates", {
@@ -107,6 +115,9 @@ export function OfficeClient() {
         config: c.config,
         background: c.background,
         activate: true,
+        hitRate: c.hitRate,
+        decisionCount: c.decisionCount ?? 0,
+        sourceMetricMode: c.sourceMetricMode,
       },
     });
     setBusy(false);
@@ -382,45 +393,64 @@ export function OfficeClient() {
         {tab === "candidates" ? (
           <div className="office-pane">
             <p className="muted" style={{ marginTop: 0, fontSize: "0.85rem" }}>
-              Composites from highest % hit-rate models (backtest / MC Universes preferred). Hire is
-              President-direct; Propose Hire uses the Boardroom HR queue.
+              Composites from highest % hit-rate models (backtest / MC Universes preferred). Hire floor:
+              55% hit-rate with n≥20 scored decisions (holds excluded). Paper-first seeds only — no auto
+              Live. Hire is President-direct; Propose Hire uses the Boardroom HR queue.
             </p>
             {candidates.length === 0 ? (
               <p className="muted">No candidates generated.</p>
             ) : (
               <ul className="office-cand-list">
-                {candidates.map((c) => (
-                  <li key={c.id} className="office-cand">
-                    <div>
-                      <h2 style={{ margin: 0, fontSize: "1.05rem" }}>{c.displayName}</h2>
-                      <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.85rem" }}>
-                        {c.background}
-                      </p>
-                      <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.8rem" }}>
-                        {formatHitRate(c.hitRate)} hit · {formatUsd(c.profitVolumeUsd)} volume · ~
-                        {c.monteCarloUniverseSize.toLocaleString()} MC paths · {c.sourceMetricMode}
-                      </p>
-                    </div>
-                    <div className="row" style={{ gap: "0.4rem", flexWrap: "wrap" }}>
-                      <button
-                        className="btn"
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void hire(c, "hire")}
-                      >
-                        Hire
-                      </button>
-                      <button
-                        className="btn btn-ghost"
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void hire(c, "propose")}
-                      >
-                        Propose Hire
-                      </button>
-                    </div>
-                  </li>
-                ))}
+                {candidates.map((c) => {
+                  const blocked = c.hireEligible === false;
+                  return (
+                    <li key={c.id} className="office-cand" style={blocked ? { opacity: 0.72 } : undefined}>
+                      <div>
+                        <h2 style={{ margin: 0, fontSize: "1.05rem" }}>
+                          {c.displayName}
+                          {blocked ? (
+                            <span className="muted" style={{ fontWeight: 400, fontSize: "0.8rem" }}>
+                              {" "}
+                              · blocked
+                            </span>
+                          ) : c.hireStatus === "seed" ? (
+                            <span className="muted" style={{ fontWeight: 400, fontSize: "0.8rem" }}>
+                              {" "}
+                              · paper seed
+                            </span>
+                          ) : null}
+                        </h2>
+                        <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.85rem" }}>
+                          {c.background}
+                        </p>
+                        <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.8rem" }}>
+                          {formatHitRate(c.hitRate)} hit · n={c.decisionCount ?? "—"} ·{" "}
+                          {formatUsd(c.profitVolumeUsd)} volume · ~
+                          {c.monteCarloUniverseSize.toLocaleString()} MC paths · {c.sourceMetricMode}
+                          {c.blockReason ? ` · ${c.blockReason}` : ""}
+                        </p>
+                      </div>
+                      <div className="row" style={{ gap: "0.4rem", flexWrap: "wrap" }}>
+                        <button
+                          className="btn"
+                          type="button"
+                          disabled={busy || blocked}
+                          onClick={() => void hire(c, "hire")}
+                        >
+                          Hire
+                        </button>
+                        <button
+                          className="btn btn-ghost"
+                          type="button"
+                          disabled={busy || blocked}
+                          onClick={() => void hire(c, "propose")}
+                        >
+                          Propose Hire
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             )}
             <button className="btn btn-ghost" type="button" disabled={busy} onClick={() => void refresh()}>

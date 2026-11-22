@@ -1,4 +1,8 @@
-import { riskProfileSchema } from "@alphabot/core-domain";
+import {
+  LIVE_MIN_PAPER_DECISIONS,
+  LIVE_MIN_PAPER_HIT_RATE,
+  riskProfileSchema,
+} from "@alphabot/core-domain";
 import { decryptSecret, encryptSecret } from "@alphabot/core-domain/crypto";
 import {
   CompositeMarketData,
@@ -98,6 +102,19 @@ export async function liveReadiness(ws: Workspace): Promise<{ ready: boolean; it
   const sandboxDays = sandboxPassed ? (Date.now() - sandboxPassed) / 86_400_000 : 0;
   const user = await prisma.user.findUnique({ where: { id: ws.userId } });
 
+  const paperProof = await prisma.agentMetricSnapshot.findFirst({
+    where: {
+      scopeKey: "",
+      window: "30d",
+      metricMode: "paper",
+      decisionCount: { gte: LIVE_MIN_PAPER_DECISIONS },
+      hitRate: { gte: LIVE_MIN_PAPER_HIT_RATE },
+      agent: { workspaceId: ws.id, archivedAt: null },
+    },
+    orderBy: [{ hitRate: "desc" }, { decisionCount: "desc" }],
+    select: { hitRate: true, decisionCount: true, agent: { select: { displayName: true } } },
+  });
+
   const items: ReadinessItem[] = [
     { code: "LIVE_BETA", ok: ws.liveTradingEnabled, label: "Workspace is in the live beta", detail: ws.liveTradingEnabled ? undefined : "An operator enables this" },
     { code: "RISK_PROFILE", ok: rp.success, label: "Risk questionnaire completed" },
@@ -107,6 +124,14 @@ export async function liveReadiness(ws: Workspace): Promise<{ ready: boolean; it
     { code: "BUDGET", ok: ws.tradingBudgetUsd != null && Number(ws.tradingBudgetUsd) > 0, label: "Trading budget set" },
     { code: "LOSS_LIMIT", ok: ws.lossLimitUsd != null, label: "Loss limit set" },
     { code: "KILL_SWITCH_OFF", ok: !(user?.killSwitch ?? false), label: "Kill switch is off" },
+    {
+      code: "PAPER_HIT_RATE",
+      ok: !!paperProof,
+      label: `Paper proof ≥ ${(LIVE_MIN_PAPER_HIT_RATE * 100).toFixed(0)}% hit-rate (n≥${LIVE_MIN_PAPER_DECISIONS})`,
+      detail: paperProof
+        ? `${paperProof.agent.displayName}: ${(Number(paperProof.hitRate) * 100).toFixed(1)}% · n=${paperProof.decisionCount}`
+        : "No quant clears the paper floor yet — stay paper-first",
+    },
   ];
   if (novice) {
     items.push({

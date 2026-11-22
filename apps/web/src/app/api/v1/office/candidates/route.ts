@@ -4,7 +4,7 @@ import { z } from "zod";
 import { agentVersionConfigSchema } from "@alphabot/core-domain";
 import { getWorkspaceForUser } from "@/lib/workspace";
 import { createAgentWithVersion, isGamifiedAgentsEnabled } from "@/lib/agents";
-import { generateHiringCandidates } from "@/lib/office-candidates";
+import { assertCandidateHireAllowed, generateHiringCandidates } from "@/lib/office-candidates";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
@@ -27,6 +27,9 @@ const hireSchema = z.object({
   background: z.string().max(500).optional(),
   changeSummary: z.string().max(500).optional(),
   activate: z.boolean().optional().default(true),
+  hitRate: z.number().min(0).max(1),
+  decisionCount: z.number().int().min(0).default(0),
+  sourceMetricMode: z.string().max(32).optional(),
 });
 
 export async function POST(req: Request) {
@@ -42,7 +45,23 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid body", details: parsed.error.flatten() }, { status: 400 });
   }
 
-  const { mode, displayName, config, background, changeSummary, activate } = parsed.data;
+  const {
+    mode,
+    displayName,
+    config,
+    background,
+    changeSummary,
+    activate,
+    hitRate,
+    decisionCount,
+    sourceMetricMode,
+  } = parsed.data;
+
+  const gate = assertCandidateHireAllowed({ hitRate, decisionCount, sourceMetricMode });
+  if (!gate.ok) {
+    return NextResponse.json({ error: gate.error }, { status: 403 });
+  }
+
   const summary =
     changeSummary ??
     `Hired from Manager’s Office candidate${background ? `: ${background.slice(0, 120)}` : ""}`;
@@ -59,6 +78,9 @@ export async function POST(req: Request) {
           config,
           changeSummary: summary,
           background: background ?? null,
+          hitRate,
+          decisionCount,
+          sourceMetricMode: sourceMetricMode ?? null,
         },
         createdBy: "board",
       },
@@ -67,7 +89,7 @@ export async function POST(req: Request) {
       data: {
         userId: session.user.id,
         action: "office_candidate_propose_hire",
-        metaJson: { proposalId: proposal.id, displayName },
+        metaJson: { proposalId: proposal.id, displayName, hitRate, decisionCount },
       },
     });
     return NextResponse.json(
@@ -91,7 +113,7 @@ export async function POST(req: Request) {
     data: {
       userId: session.user.id,
       action: "office_candidate_hire",
-      metaJson: { agentId: created.agent.id, displayName },
+      metaJson: { agentId: created.agent.id, displayName, hitRate, decisionCount },
     },
   });
 
