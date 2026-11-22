@@ -1,4 +1,5 @@
-import { decryptSecret, encryptSecret, riskProfileSchema } from "@alphabot/core-domain";
+import { riskProfileSchema } from "@alphabot/core-domain";
+import { decryptSecret, encryptSecret } from "@alphabot/core-domain/crypto";
 import {
   CompositeMarketData,
   MockMarketData,

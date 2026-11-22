@@ -1,7 +1,8 @@
 import { auth } from "@/auth";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { encryptSecret, venueKindSchema, cexCredentialsSchema } from "@alphabot/core-domain";
+import { venueKindSchema, cexCredentialsSchema } from "@alphabot/core-domain";
+import { encryptSecret } from "@alphabot/core-domain/crypto";
 import { prisma } from "@/lib/prisma";
 import { getWorkspaceForUser } from "@/lib/workspace";
 

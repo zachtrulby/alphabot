@@ -1,6 +1,7 @@
 import { auth } from "@/auth";
 import { NextResponse } from "next/server";
-import { encryptSecret, marketDataPayloadSchema } from "@alphabot/core-domain";
+import { marketDataPayloadSchema } from "@alphabot/core-domain";
+import { encryptSecret } from "@alphabot/core-domain/crypto";
 import { createMarketData, quoteAgeMs, quoteSpreadBps } from "@alphabot/venues";
 import { prisma } from "@/lib/prisma";
 import { getWorkspaceForUser } from "@/lib/workspace";
