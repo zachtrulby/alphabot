@@ -94,8 +94,8 @@ export function CampusClient() {
 
       {guide ? (
         <p className="campus-guide" role="note">
-          New here? Follow <Link href="/dashboard/getting-started">Getting Started</Link> — Paper → kill off → Floor →
-          Hire Basic. Or use the status bar above.
+          New here? Follow <Link href="/dashboard/getting-started">Getting Started</Link> — Paper → optional Alpaca →
+          kill off → Floor → Hire Basic. Or use the status bar above.
         </p>
       ) : null}
 

@@ -16,9 +16,17 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   const vc = await findBrokerConnection(ws.id, id);
   if (!vc) return NextResponse.json({ error: "Not found" }, { status: 404 });
   try {
+    const payload = brokerPayloadSchema.parse(JSON.parse(decryptSecret(vc.encryptedPayload, encryptionKeyOrThrow())));
     const accounts = await brokerFor(vc).listAccounts();
     return NextResponse.json({
-      accounts: accounts.map((a) => ({ ...a, eligible: a.accountType.toLowerCase() === "cash" })),
+      accounts: accounts.map((a) => ({
+        ...a,
+        // Alpaca paper/live trading accounts are eligible; Webull stays cash-only.
+        eligible:
+          payload.broker === "alpaca" ||
+          payload.broker === "mock" ||
+          a.accountType.toLowerCase() === "cash",
+      })),
     });
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 502 });
@@ -42,11 +50,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const accounts = await brokerFor(vc).listAccounts();
     const account = accounts.find((a) => a.accountId === parsed.data.accountId);
     if (!account) return NextResponse.json({ error: "Account not found on this connection" }, { status: 404 });
-    if (account.accountType.toLowerCase() !== "cash") {
-      return NextResponse.json({ error: `Only cash accounts are supported (this one is ${account.accountType}).` }, { status: 409 });
-    }
     const key = encryptionKeyOrThrow();
     const payload = brokerPayloadSchema.parse(JSON.parse(decryptSecret(vc.encryptedPayload, key)));
+    if (payload.broker === "webull" && account.accountType.toLowerCase() !== "cash") {
+      return NextResponse.json({ error: `Only cash accounts are supported (this one is ${account.accountType}).` }, { status: 409 });
+    }
     const updated = await prisma.venueConnection.update({
       where: { id: vc.id },
       data: {

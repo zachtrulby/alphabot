@@ -6,6 +6,13 @@ export type BrokerEnvironment = z.infer<typeof brokerEnvironmentSchema>;
 /** Decrypted VenueConnection.encryptedPayload for venueKind "broker". */
 export const brokerPayloadSchema = z.discriminatedUnion("broker", [
   z.object({
+    broker: z.literal("alpaca"),
+    environment: brokerEnvironmentSchema,
+    keyId: z.string().min(4),
+    secretKey: z.string().min(4),
+    accountId: z.string().optional(),
+  }),
+  z.object({
     broker: z.literal("webull"),
     environment: brokerEnvironmentSchema,
     appKey: z.string().min(8),

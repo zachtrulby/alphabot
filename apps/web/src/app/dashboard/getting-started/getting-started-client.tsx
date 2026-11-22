@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlpacaApiKeyForm } from "@/components/onboarding/alpaca-api-key-form";
 import { WebullApiKeyForm } from "@/components/onboarding/webull-api-key-form";
 import { api, errText } from "@/lib/api-client";
 import {
   GETTING_STARTED_FLAG,
   GETTING_STARTED_STEPS,
-  WEBULL_LINKS,
   type GettingStartedStepId,
+  type OptionalBrokerChoice,
 } from "@/lib/onboarding";
 import { TradingSafetyBar } from "../components/trading-safety-bar";
 
@@ -32,6 +33,7 @@ export function GettingStartedClient() {
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
   const [feedBusy, setFeedBusy] = useState(false);
   const [botBusy, setBotBusy] = useState(false);
+  const [brokerChoice, setBrokerChoice] = useState<OptionalBrokerChoice | null>(null);
 
   const step = GETTING_STARTED_STEPS[stepIndex]!;
   const say = useCallback((text: string, bad = false) => setMsg({ text, bad }), []);
@@ -58,6 +60,13 @@ export function GettingStartedClient() {
     });
     router.push(redirectTo);
     router.refresh();
+  }
+
+  /** Skip optional broker — stay on Alphabot paper and continue the walkthrough. */
+  function skipBroker() {
+    setBrokerChoice("skip");
+    setMsg({ text: "Skipped broker connect — continuing on Alphabot paper. You can link Alpaca later from Connect." });
+    setStepIndex((i) => Math.min(GETTING_STARTED_STEPS.length - 1, i + 1));
   }
 
   async function connectMockFeed() {
@@ -117,9 +126,9 @@ export function GettingStartedClient() {
             </p>
             <h1 style={{ margin: "0.35rem 0 0.25rem" }}>Paper first — then the Floor</h1>
             <p className="muted" style={{ margin: 0, maxWidth: 560 }}>
-              One golden path: stay on <strong>Paper</strong>, keep kill <strong>off</strong>, start the bot, open{" "}
-              <strong>Campus → Floor</strong>, hire <strong>Basic strategy</strong>, then watch the desk. Live trading
-              stays locked until you confirm intent later in Connect.
+              One golden path: stay on <strong>Paper</strong>, keep kill <strong>off</strong>, optionally link{" "}
+              <strong>Alpaca</strong> for later Live, then open <strong>Campus → Floor</strong> and hire{" "}
+              <strong>Basic strategy</strong>. Live trading stays locked until you confirm intent later in Connect.
             </p>
           </div>
           <button
@@ -166,7 +175,14 @@ export function GettingStartedClient() {
                   className={`mm-run-btn ${i === stepIndex ? "is-selected" : ""}`}
                   onClick={() => jump(s.id)}
                 >
-                  <div style={{ fontSize: "0.72rem", textTransform: "uppercase", letterSpacing: "0.04em", color: "var(--muted)" }}>
+                  <div
+                    style={{
+                      fontSize: "0.72rem",
+                      textTransform: "uppercase",
+                      letterSpacing: "0.04em",
+                      color: "var(--muted)",
+                    }}
+                  >
                     Stage {i + 1}
                   </div>
                   <div style={{ fontWeight: 600 }}>{s.title}</div>
@@ -180,10 +196,10 @@ export function GettingStartedClient() {
             {ws?.gettingStartedCompleted ? " · walkthrough previously completed" : ""}
           </p>
           <ol className="muted" style={{ fontSize: "0.8rem", paddingLeft: "1.1rem", marginBottom: 0 }}>
-            <li>Paper mode</li>
-            <li>Kill off</li>
-            <li>Start bot / Hire on Floor</li>
-            <li>Campus map for rooms</li>
+            <li>Paper mode (default)</li>
+            <li>Optional Alpaca / Webull keys</li>
+            <li>Kill off → Floor → Hire Basic</li>
+            <li>Live only later via Connect + confirm</li>
           </ol>
         </aside>
 
@@ -206,75 +222,103 @@ export function GettingStartedClient() {
                   <strong>Alphabot paper</strong> — fills against quotes in a local portfolio (default after register).
                 </li>
                 <li>
-                  <strong>Webull sandbox</strong> — optional broker paper API later; not required for your first tick.
+                  <strong>Optional broker</strong> — Alpaca paper keys (primary) or Webull sandbox; skip anytime and
+                  enter Campus on paper.
                 </li>
               </ul>
               <p className="muted" style={{ fontSize: "0.9rem" }}>
                 You can stay on Alphabot paper forever. Live mode requires Connect readiness plus an explicit “Are you
-                sure?” confirmation.
+                sure?” confirmation (<code>confirm: true</code>) with the kill switch off.
               </p>
             </>
           ) : null}
 
-          {step.id === "paper_account" ? (
+          {step.id === "broker" ? (
             <>
               <p>
-                Optional: sign up for Webull’s <strong>sandbox (paper trading) API</strong> so Alphabot can place
-                supervised test orders. Skip this stage if you want Alphabot paper only today.
+                Optional: link a broker so Alphabot can store encrypted keys and account balance for{" "}
+                <strong>later Live</strong>. Skip continues straight into paper Campus — nothing blocks you.
               </p>
-              <ol className="gs-steps">
-                <li>
-                  Create or sign in to a Webull account (cash account for live later; sandbox is separate).
-                </li>
-                <li>
-                  Open the{" "}
-                  <a href={WEBULL_LINKS.developerPortal} target="_blank" rel="noreferrer">
-                    Webull developer portal
-                  </a>
-                  .
-                </li>
-                <li>
-                  Go to <strong>Developer Tool → OpenAPI Management</strong> and apply for{" "}
-                  <strong>sandbox / paper trading</strong> API access (
-                  <a href={WEBULL_LINKS.apiApplication} target="_blank" rel="noreferrer">
-                    application guide
-                  </a>
-                  ).
-                </li>
-                <li>
-                  When approved, create an App and copy the <strong>App Key</strong> and{" "}
-                  <strong>App Secret</strong>. Keep the secret — it is shown once.
-                </li>
-              </ol>
-              <p className="muted" style={{ fontSize: "0.9rem" }}>
-                Live keys stay locked until a sandbox test order passes and an operator enables live beta — then you
-                still must confirm intent in Connect.
-              </p>
-            </>
-          ) : null}
 
-          {step.id === "api_keys" ? (
-            <>
-              <WebullApiKeyForm sandboxOnly say={say} onConnected={refresh} />
-              <p className="muted" style={{ fontSize: "0.85rem", marginBottom: 0 }}>
-                Waiting on keys? Use <strong>Mock broker</strong> above, or continue and return later from Connect
-                Webull. This step never flips you to live mode.
-              </p>
+              <div className="gs-broker-picker" role="group" aria-label="Optional broker">
+                <button
+                  type="button"
+                  className={`gs-broker-card${brokerChoice === "alpaca" ? " is-selected" : ""}`}
+                  onClick={() => {
+                    setBrokerChoice("alpaca");
+                    setMsg(null);
+                  }}
+                >
+                  <span className="gs-broker-card-kicker">Primary</span>
+                  <strong>Alpaca</strong>
+                  <span className="muted">Free paper account · API keys · see cash balance</span>
+                </button>
+                <button
+                  type="button"
+                  className={`gs-broker-card${brokerChoice === "webull" ? " is-selected" : ""}`}
+                  onClick={() => {
+                    setBrokerChoice("webull");
+                    setMsg(null);
+                  }}
+                >
+                  <span className="gs-broker-card-kicker">Also available</span>
+                  <strong>Webull</strong>
+                  <span className="muted">Sandbox OpenAPI · App Key / Secret</span>
+                </button>
+                <button
+                  type="button"
+                  className={`gs-broker-card gs-broker-card--skip${brokerChoice === "skip" ? " is-selected" : ""}`}
+                  onClick={() => skipBroker()}
+                >
+                  <span className="gs-broker-card-kicker">Recommended first</span>
+                  <strong>Skip for now</strong>
+                  <span className="muted">Stay on Alphabot paper → Campus</span>
+                </button>
+              </div>
+
+              {brokerChoice === "alpaca" ? (
+                <div style={{ marginTop: "1rem" }}>
+                  <AlpacaApiKeyForm sandboxOnly say={say} onConnected={refresh} />
+                </div>
+              ) : null}
+
+              {brokerChoice === "webull" ? (
+                <div style={{ marginTop: "1rem" }}>
+                  <WebullApiKeyForm sandboxOnly say={say} onConnected={refresh} />
+                  <p className="muted" style={{ fontSize: "0.85rem" }}>
+                    Waiting on Webull sandbox approval? Skip and return from Connect later. Mock broker is available in
+                    the form above.
+                  </p>
+                </div>
+              ) : null}
+
+              {brokerChoice === null ? (
+                <p className="muted" style={{ fontSize: "0.9rem" }}>
+                  Pick Alpaca, Webull, or Skip. Skipping does not mark Getting Started complete — you still continue to
+                  quotes / Floor.
+                </p>
+              ) : null}
+
+              {brokerChoice === "skip" ? (
+                <p className="ok" style={{ fontSize: "0.9rem" }}>
+                  Broker skipped. Continue for mock quotes, or jump to Campus when ready.
+                </p>
+              ) : null}
             </>
           ) : null}
 
           {step.id === "quotes" ? (
             <>
               <p>
-                For an immediate paper path, connect the mock feed now; swap in a real vendor (Alpaca, Tiingo, Finnhub)
-                when keys arrive.
+                If you connected Alpaca, a market-data feed may already be stored. Otherwise connect the mock feed for
+                an immediate paper path; swap in a real vendor later from Connect.
               </p>
               <div className="row">
                 <button className="btn" type="button" disabled={feedBusy} onClick={() => void connectMockFeed()}>
                   Connect mock feed
                 </button>
                 <Link className="btn btn-ghost" href="/dashboard/connect/webull">
-                  Open Connect Webull for vendor keys →
+                  Open Connect for vendor keys →
                 </Link>
               </div>
             </>
@@ -298,7 +342,9 @@ export function GettingStartedClient() {
                 </Link>
               </div>
               <ul className="muted" style={{ paddingLeft: "1.1rem" }}>
-                <li>If start fails with kill switch — use <strong>Turn kill off to trade</strong> above.</li>
+                <li>
+                  If start fails with kill switch — use <strong>Turn kill off to trade</strong> above.
+                </li>
                 <li>Empty floor → Hire Basic strategy → Start trading on the quant card.</li>
                 <li>Live mode is never enabled from Getting Started.</li>
               </ul>
@@ -310,12 +356,27 @@ export function GettingStartedClient() {
               Back
             </button>
             <div className="row">
+              {step.id === "broker" ? (
+                <button className="btn btn-ghost" type="button" onClick={() => skipBroker()}>
+                  Skip broker →
+                </button>
+              ) : null}
               {stepIndex < GETTING_STARTED_STEPS.length - 1 ? (
                 <>
                   <button className="btn btn-ghost" type="button" onClick={() => void complete()}>
                     I know what I’m doing
                   </button>
-                  <button className="btn" type="button" onClick={() => go(1)}>
+                  <button
+                    className="btn"
+                    type="button"
+                    onClick={() => {
+                      if (step.id === "broker" && brokerChoice === null) {
+                        skipBroker();
+                        return;
+                      }
+                      go(1);
+                    }}
+                  >
                     Continue
                   </button>
                 </>

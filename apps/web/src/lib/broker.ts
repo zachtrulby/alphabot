@@ -20,7 +20,8 @@ export function encryptionKeyOrThrow(): string {
 }
 
 /** Mock brokers go through the sidecar when it is configured, so web and worker share one mock account. */
-export function defaultAdapterFor(broker: "webull" | "mock"): "sidecar" | "inprocess" {
+export function defaultAdapterFor(broker: "alpaca" | "webull" | "mock"): "sidecar" | "inprocess" {
+  if (broker === "alpaca") return "inprocess";
   if (broker === "webull") return "sidecar";
   return sidecarEnvFromProcess() ? "sidecar" : "inprocess";
 }

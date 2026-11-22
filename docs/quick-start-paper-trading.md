@@ -2,7 +2,7 @@
 
 Run Alphabot in its default **paper** mode, watch fills as they land, and follow opens/closes through mind-map cards, audit logs, and the paper portfolio over several time windows.
 
-Paper mode fills against quotes in a simulated portfolio. No broker keys required. (Webull sandbox is a separate later path.)
+Paper mode fills against quotes in a simulated portfolio. No broker keys required. Optional Alpaca (primary) or Webull sandbox connect is available in Getting Started — skip anytime.
 
 ![Dashboard open in paper mode](../media/paper-trade-open.png)
 
@@ -23,7 +23,7 @@ Set `NEXTAUTH_URL=http://localhost:3000` (or match `WEB_PORT` if you remap the p
 npm run docker:up
 ```
 
-Open [http://localhost:3000](http://localhost:3000) → **Register**. You land on **Getting Started** (`/dashboard/getting-started`), then can skip to the dashboard. Defaults:
+Open [http://localhost:3000](http://localhost:3000) → **Register**. You land on **Getting Started** (`/dashboard/getting-started`). The **Broker (optional)** stage lets you connect Alpaca paper keys, pick Webull, or **Skip for now** into Campus paper. Defaults:
 
 | Default | Value |
 |---|---|
@@ -32,7 +32,7 @@ Open [http://localhost:3000](http://localhost:3000) → **Register**. You land o
 | Active profile | Balanced crypto (`BTC/USDT`, `ETH/USDT`, `SOL/USDT`) |
 | Kill switch | Off |
 
-The walkthrough also covers signing up for Webull’s sandbox (paper trading) API and pasting App Key / App Secret in the UI. Confirm on **Campus** (`/dashboard/campus`) or the **Trading safety** status bar (Paper / Kill / Bot): mode is **paper**, kill is off. Use **Turn kill off to trade** on Campus, Floor, Getting Started, or Connect if kill is on. Worker logs should include:
+The walkthrough’s optional broker step covers Alpaca paper signup (API Key ID / Secret, account cash) first; Webull sandbox remains available. Connecting stores credentials for later Live — it does **not** enable Live (`confirm: true` + kill off still required in Connect). Confirm on **Campus** (`/dashboard/campus`) or the **Trading safety** status bar (Paper / Kill / Bot): mode is **paper**, kill is off. Use **Turn kill off to trade** on Campus, Floor, Getting Started, or Connect if kill is on. Worker logs should include:
 
 `listening on queues: ingestion, backtest, execution, signal, reconcile, scheduler`
 
@@ -40,9 +40,9 @@ The walkthrough also covers signing up for Webull’s sandbox (paper trading) AP
 
 ## 2. Open (start) the bot
 
-**Start bot** lives on the Connect Webull wizard’s **Go live** step — not the main dashboard row.
+**Start bot** lives on Getting Started’s Floor stage, Campus safety bar, or the Connect wizard’s **Go live** step.
 
-1. Open **Connect Webull** → `/dashboard/connect/webull`
+1. Open **Connect** → `/dashboard/connect/webull` (Alpaca primary + Webull tabs)
 2. You can skip broker/data keys for this walkthrough (paper uses the mock feed when none is connected)
 3. On **Go live**, keep mode **Paper** → click **Start bot**
 

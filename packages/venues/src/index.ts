@@ -2,6 +2,7 @@ export * from "./types.js";
 export * from "./broker-port.js";
 export * from "./mock-cex.js";
 export * from "./mock-broker.js";
+export * from "./alpaca-broker.js";
 export * from "./ccxt-cex.js";
 export * from "./prediction-mock.js";
 export * from "./market-data/mock-market-data.js";
