@@ -1,5 +1,5 @@
 import type { PrismaClient } from "@alphabot/db";
-import { encryptSecret, decryptSecret } from "@alphabot/core-domain";
+import { encryptSecret, decryptSecret } from "@alphabot/core-domain/crypto";
 import {
   CompositeMarketData,
   MockMarketData,

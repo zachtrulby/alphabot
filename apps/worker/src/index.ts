@@ -1,6 +1,7 @@
 import { Worker } from "bullmq";
 import { PrismaClient } from "@alphabot/db";
-import { decryptSecret, strategyProfileSchema } from "@alphabot/core-domain";
+import { strategyProfileSchema } from "@alphabot/core-domain";
+import { decryptSecret } from "@alphabot/core-domain/crypto";
 import { runMonteCarloBacktest } from "@alphabot/quant";
 import type { OhlcvBar } from "@alphabot/quant";
 import { createHash } from "node:crypto";

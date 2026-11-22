@@ -1,7 +1,8 @@
 import { auth } from "@/auth";
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
-import { brokerPayloadSchema, decryptSecret } from "@alphabot/core-domain";
+import { brokerPayloadSchema } from "@alphabot/core-domain";
+import { decryptSecret } from "@alphabot/core-domain/crypto";
 import { roundToTick } from "@alphabot/quant";
 import { SidecarBroker, type BrokerOrder, type BrokerPort } from "@alphabot/venues";
 import { prisma } from "@/lib/prisma";

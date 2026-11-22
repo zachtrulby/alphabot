@@ -31,6 +31,7 @@ before(async () => {
   if (skip) return;
   const { PrismaClient } = await import("@alphabot/db");
   const core = await import("@alphabot/core-domain");
+  const { encryptSecret } = await import("@alphabot/core-domain/crypto");
   m = {
     prisma: new PrismaClient(),
     processExecution: (await import("../src/execution.js")).processExecution,
@@ -65,7 +66,7 @@ before(async () => {
       environment: "sandbox",
       status: "validated",
       tradeTestPassedAt: new Date(),
-      encryptedPayload: core.encryptSecret(JSON.stringify({ broker: "mock", environment: "sandbox", settledCashUsd: 100 }), key),
+      encryptedPayload: encryptSecret(JSON.stringify({ broker: "mock", environment: "sandbox", settledCashUsd: 100 }), key),
     },
   });
   await m.prisma.venueConnection.create({
@@ -74,7 +75,7 @@ before(async () => {
       venueKind: "market_data",
       label: "Mock feed",
       status: "validated",
-      encryptedPayload: core.encryptSecret(JSON.stringify({ vendor: "mock" }), key),
+      encryptedPayload: encryptSecret(JSON.stringify({ vendor: "mock" }), key),
     },
   });
 });

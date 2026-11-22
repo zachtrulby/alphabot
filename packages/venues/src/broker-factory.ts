@@ -1,4 +1,5 @@
-import { brokerPayloadSchema, decryptSecret, type BrokerPayload } from "@alphabot/core-domain";
+import { brokerPayloadSchema, type BrokerPayload } from "@alphabot/core-domain";
+import { decryptSecret } from "@alphabot/core-domain/crypto";
 import type { BrokerPort } from "./broker-port.js";
 import { MockBroker } from "./mock-broker.js";
 import { MockMarketData } from "./market-data/mock-market-data.js";

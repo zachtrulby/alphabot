@@ -1,7 +1,8 @@
 import { auth } from "@/auth";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { brokerPayloadSchema, decryptSecret, encryptSecret } from "@alphabot/core-domain";
+import { brokerPayloadSchema } from "@alphabot/core-domain";
+import { decryptSecret, encryptSecret } from "@alphabot/core-domain/crypto";
 import { SidecarBroker } from "@alphabot/venues";
 import { prisma } from "@/lib/prisma";
 import { getWorkspaceForUser } from "@/lib/workspace";

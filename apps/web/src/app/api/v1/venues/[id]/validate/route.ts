@@ -1,6 +1,6 @@
 import { auth } from "@/auth";
 import { NextResponse } from "next/server";
-import { decryptSecret } from "@alphabot/core-domain";
+import { decryptSecret } from "@alphabot/core-domain/crypto";
 import { createVenueFromPayload } from "@alphabot/venues";
 import { prisma } from "@/lib/prisma";
 import { getWorkspaceForUser } from "@/lib/workspace";
