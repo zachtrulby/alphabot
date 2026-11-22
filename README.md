@@ -87,6 +87,8 @@ Old Agents / legacy URLs still resolve so bookmarks don’t break:
 | `/dashboard/agents/[id]` | Live Desk |
 | `/dashboard/legacy` | Campus |
 
+Pre-campus HTTP helpers (`paper-portfolio`, `simulation-runs`, `order-intents`, `ohlcv/seed`, `backtest`, `venues`, `sentiment`, `broker/state`) remain callable as **V1 soft-deprecated** (`Deprecation` / `X-Alphabot-API-Status: v1-deprecated`). Prefer Campus / Floor / `broker/connections`.
+
 ---
 
 ## Get started
