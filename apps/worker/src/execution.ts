@@ -117,7 +117,16 @@ export async function processExecution(prisma: PrismaClient, job: ExecutionJob) 
   // notionalUsd is overwritten with the sized amount; re-price attempts size against the original request.
   const requestedNotionalUsd = prevSizing.requestedNotionalUsd ?? Number(intent.notionalUsd);
 
-  if (mode === "paper") return executePaper(prisma, { intent, ws, profile, chain, killSwitch: user?.killSwitch ?? false });
+  if (mode === "paper") {
+    return executePaper(prisma, {
+      intent,
+      ws,
+      profile,
+      chain,
+      killSwitch: user?.killSwitch ?? false,
+      agentRef,
+    });
+  }
 
   // ---- live / shadow ----
   const active = isLiveMode(mode) || mode === "live_shadow" ? await getActiveBroker(prisma, ws.id) : null;
@@ -337,6 +346,7 @@ async function executePaper(
     profile: StrategyProfile;
     chain: CardChain;
     killSwitch: boolean;
+    agentRef: { agentId: string; agentVersionId: string } | null;
   },
 ) {
   const { intent, ws, profile, chain } = input;
@@ -407,28 +417,28 @@ async function executePaper(
   await prisma.auditEvent.create({
     data: { userId: ws.userId, action: "order_executed", metaJson: json({ orderIntentId: intent.id, mode: "paper", px, qty }) },
   });
-  if (side === "sell" && realizedPnlUsd != null) {
-    try {
-      const { resolveActiveAgent, recordRealizedOutcome } = await import("./lib/agent-metrics.js");
-      const agent = await resolveActiveAgent(prisma, ws.id);
-      if (agent) {
-        await recordRealizedOutcome(prisma, {
-          workspaceId: ws.id,
-          agent,
-          metricMode: "paper",
-          botMode: "paper",
-          symbol: intent.symbol,
-          side: "sell",
-          pnlUsd: realizedPnlUsd,
-          notionalUsd: notional,
-          orderIntentId: intent.id,
-          botRunId: chain.runId,
-          idempotencyParts: ["paper", intent.id],
-        });
-      }
-    } catch (e) {
-      console.warn("[worker] paper score dual-write failed", (e as Error).message);
+  // Floor cards read AgentTradeOutcome + snapshots — dual-write buys and sells (not only sells).
+  try {
+    const { resolveActiveAgent, recordRealizedOutcome } = await import("./lib/agent-metrics.js");
+    const agent =
+      input.agentRef ?? (await resolveActiveAgent(prisma, ws.id));
+    if (agent) {
+      await recordRealizedOutcome(prisma, {
+        workspaceId: ws.id,
+        agent,
+        metricMode: "paper",
+        botMode: "paper",
+        symbol: intent.symbol,
+        side,
+        pnlUsd: side === "sell" ? (realizedPnlUsd ?? 0) : 0,
+        notionalUsd: notional,
+        orderIntentId: intent.id,
+        botRunId: chain.runId,
+        idempotencyParts: ["paper", intent.id],
+      });
     }
+  } catch (e) {
+    console.warn("[worker] paper score dual-write failed", (e as Error).message);
   }
   return { executed: intent.id };
 }

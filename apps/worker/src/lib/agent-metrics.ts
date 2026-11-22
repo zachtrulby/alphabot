@@ -235,7 +235,8 @@ export async function recordRealizedOutcome(
     metricMode: MetricMode;
     botMode?: BotMode;
     symbol: string;
-    side: "buy" | "sell";
+    /** buy | sell | hold (hold = decision with no fill; Floor tape POC). */
+    side: "buy" | "sell" | "hold";
     pnlUsd: number;
     notionalUsd: number;
     decisionAt?: Date;

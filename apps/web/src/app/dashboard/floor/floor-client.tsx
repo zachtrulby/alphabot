@@ -36,6 +36,8 @@ type FloorAgent = AgentSummary & {
     resolvedAt: string;
   }[];
   spark?: number[];
+  sessionPnlUsd?: number;
+  totalPnlUsd?: number;
 };
 
 type FloorResponse = {
@@ -127,9 +129,14 @@ export function FloorClient() {
 
   useEffect(() => {
     void refresh();
-    const t = setInterval(() => void refresh(), 10_000);
-    return () => clearInterval(t);
   }, [refresh]);
+
+  // Faster poll while bots run so PnL / tape stay live for paper/mock POC.
+  useEffect(() => {
+    const ms = runningCount > 0 ? 3_000 : 12_000;
+    const t = setInterval(() => void refresh(), ms);
+    return () => clearInterval(t);
+  }, [refresh, runningCount]);
 
   const activeAgent = useMemo(() => {
     const a = agents.find((x) => x.botStatus === "running") ?? agents.find((x) => x.isActive);
@@ -337,25 +344,44 @@ export function FloorClient() {
                     <Spark values={agent.spark ?? []} />
                   </div>
                   <div className="ag-mini-stats muted">
+                    <span className={(agent.totalPnlUsd ?? snap?.profitUsd ?? 0) >= 0 ? "ok" : "bad"}>
+                      PnL {formatUsd(agent.totalPnlUsd ?? snap?.profitUsd ?? 0)}
+                    </span>
+                    {" · "}
+                    <span>
+                      today {formatUsd(agent.sessionPnlUsd ?? 0)}
+                    </span>
                     {snap ? (
                       <>
-                        {formatHitRate(snap.hitRate)} hit-rate · {formatUsd(snap.profitUsd)} · n=
-                        {snap.decisionCount}
+                        {" · "}
+                        {formatHitRate(snap.hitRate)} hit · n={snap.decisionCount}
                       </>
                     ) : (
-                      "No stats yet"
+                      " · waiting for ticks…"
                     )}
                   </div>
                   <ul className="floor-tape-peek">
                     {peek.length === 0 ? (
-                      <li className="muted">No recent fills</li>
+                      <li className="muted">No recent activity</li>
                     ) : (
                       peek.map((t) => (
                         <li key={t.id}>
-                          <span className={t.pnlUsd >= 0 ? "ok" : "bad"}>
+                          <span
+                            className={
+                              t.side === "hold"
+                                ? "muted"
+                                : t.pnlUsd > 0
+                                  ? "ok"
+                                  : t.pnlUsd < 0 || t.side === "sell"
+                                    ? "bad"
+                                    : "ok"
+                            }
+                          >
                             {t.side.toUpperCase()} {t.symbol}
                           </span>{" "}
-                          <span className="muted">{formatUsd(t.pnlUsd)}</span>
+                          <span className="muted">
+                            {t.side === "hold" ? "—" : formatUsd(t.pnlUsd)}
+                          </span>
                         </li>
                       ))
                     )}
