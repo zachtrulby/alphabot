@@ -32,6 +32,7 @@ export function AgentDetailClient() {
   const id = params.id;
   const [agent, setAgent] = useState<AgentDetail | null>(null);
   const [mode, setMode] = useState<MetricMode>("paper");
+  const [tradingBudgetUsd, setTradingBudgetUsd] = useState<number | null>(null);
   const [boards, setBoards] = useState<Partial<Record<MetricMode, ArenaRow[]>>>({});
   const [msg, setMsg] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -39,7 +40,7 @@ export function AgentDetailClient() {
   const refresh = useCallback(async () => {
     const [a, w] = await Promise.all([
       api<AgentDetail>(`/api/v1/agents/${id}`),
-      api<{ botMode: string }>("/api/v1/workspace"),
+      api<{ botMode: string; tradingBudgetUsd: number | null }>("/api/v1/workspace"),
     ]);
     if (a.status === 404) {
       setMsg(errText(a.body.error) || "Not found or feature disabled");
@@ -52,6 +53,9 @@ export function AgentDetailClient() {
     const lane = w.ok ? workspaceLane(w.body.botMode) : "paper";
     setAgent(a.body);
     setMode(lane);
+    setTradingBudgetUsd(
+      w.ok && typeof w.body.tradingBudgetUsd === "number" ? w.body.tradingBudgetUsd : null,
+    );
     setMsg(null);
 
     const lb = await api<{ rows: ArenaRow[] }>(`/api/v1/leaderboard?mode=${lane}&window=30d`);
@@ -71,6 +75,19 @@ export function AgentDetailClient() {
     });
     setMsg(r.ok ? "Activated" : errText(r.body.error));
     void refresh();
+  }
+
+  async function duplicate() {
+    const r = await api<{ id: string; displayName?: string }>(`/api/v1/agents/${id}/clone`, {
+      method: "POST",
+      json: {},
+    });
+    if (!r.ok) {
+      setMsg(errText(r.body.error));
+      return;
+    }
+    setMsg(`Duplicated as ${r.body.displayName ?? "inactive copy"}`);
+    router.push(`/dashboard/agents/${r.body.id}`);
   }
 
   const config = parseVersionConfig(agent?.activeVersion?.config);
@@ -132,6 +149,9 @@ export function AgentDetailClient() {
             disabled={!config}
           >
             Edit
+          </button>
+          <button className="btn btn-ghost" type="button" onClick={() => void duplicate()}>
+            Duplicate
           </button>
           <Link className="btn btn-ghost" href={`/dashboard/mind-map?agentId=${agent.id}`}>
             Watch live
@@ -281,6 +301,7 @@ export function AgentDetailClient() {
               }
             : null
         }
+        tradingBudgetUsd={tradingBudgetUsd}
         onClose={() => setSheetOpen(false)}
         onSaved={(opts) => {
           void refresh();

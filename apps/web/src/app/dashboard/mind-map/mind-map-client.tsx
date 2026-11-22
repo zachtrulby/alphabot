@@ -109,6 +109,7 @@ export function MindMapClient({
     activeVersionId: string;
     isActive: boolean;
   } | null>(null);
+  const [tradingBudgetUsd, setTradingBudgetUsd] = useState<number | null>(null);
   const [arenaMode, setArenaMode] = useState<MetricMode>("paper");
   const [arenaRow, setArenaRow] = useState<ArenaRow | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -231,10 +232,13 @@ export function MindMapClient({
           activeVersion: { id: string; config: StrategyProfile } | null;
         }[];
       }>("/api/v1/agents"),
-      api<{ botMode: string }>("/api/v1/workspace"),
+      api<{ botMode: string; tradingBudgetUsd: number | null }>("/api/v1/workspace"),
     ]);
     const lane = ws.ok ? workspaceLane(ws.body.botMode) : "paper";
     setArenaMode(lane);
+    setTradingBudgetUsd(
+      ws.ok && typeof ws.body.tradingBudgetUsd === "number" ? ws.body.tradingBudgetUsd : null,
+    );
     if (!agents.ok) {
       setActiveAgent(null);
       setArenaRow(null);
@@ -752,6 +756,16 @@ export function MindMapClient({
               }
             : null
         }
+        activeAgent={
+          activeAgent
+            ? {
+                id: activeAgent.id,
+                displayName: activeAgent.displayName,
+                config: activeAgent.config,
+              }
+            : null
+        }
+        tradingBudgetUsd={tradingBudgetUsd}
         onClose={() => setSheetOpen(false)}
         onSaved={() => void loadGamified()}
       />
