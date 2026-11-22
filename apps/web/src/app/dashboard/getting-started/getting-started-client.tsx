@@ -50,7 +50,7 @@ export function GettingStartedClient() {
     return done;
   }, [stepIndex]);
 
-  async function complete(redirectTo = "/dashboard/floor") {
+  async function complete(redirectTo = "/dashboard/campus") {
     await api("/api/v1/feature-flags", {
       method: "PUT",
       json: { key: GETTING_STARTED_FLAG, enabled: true },
@@ -109,8 +109,8 @@ export function GettingStartedClient() {
               you are ready, then follow every decision on the strategy mind map.
             </p>
           </div>
-          <Link className="btn btn-ghost" href="/dashboard/floor">
-            Skip to Floor
+          <Link className="btn btn-ghost" href="/dashboard/campus">
+            Skip to Campus
           </Link>
         </div>
 
@@ -264,19 +264,19 @@ export function GettingStartedClient() {
           {step.id === "decision_chain" ? (
             <>
               <p>
-                Start the paper bot, then land on the <strong>Trading Floor</strong>. Hire a{" "}
-                <strong>Basic strategy</strong> quant if you need one, open its live desk for the tape, and use the
-                decision chain when you want Market → Signal → Fill detail.
+                Start the paper bot, then open <strong>Campus</strong> and enter the{" "}
+                <strong>Trading Floor</strong>. Hire a <strong>Basic strategy</strong> quant if you need one, open
+                its live desk for the tape, and use the decision chain when you want Market → Signal → Fill detail.
               </p>
               <div className="row">
                 <button className="btn" type="button" disabled={botBusy} onClick={() => void startPaperBot()}>
                   Start paper bot
                 </button>
+                <Link className="btn btn-ghost" href="/dashboard/campus">
+                  Campus →
+                </Link>
                 <Link className="btn btn-ghost" href="/dashboard/floor">
                   Trading Floor →
-                </Link>
-                <Link className="btn btn-ghost" href="/dashboard/mind-map">
-                  Decision chain →
                 </Link>
                 <Link className="btn btn-ghost" href="/dashboard/connect/webull">
                   Connect Webull →
@@ -284,7 +284,7 @@ export function GettingStartedClient() {
               </div>
               <ul className="muted" style={{ paddingLeft: "1.1rem" }}>
                 <li>
-                  Floor → <strong>Hire Basic strategy</strong> for the novice first quant.
+                  Campus → Floor → <strong>Hire Basic strategy</strong> for the novice first quant.
                 </li>
                 <li>
                   Desk → trade tape; mind map → <strong>Run one tick now</strong> for an immediate decision chain.
@@ -321,6 +321,9 @@ export function GettingStartedClient() {
                   </button>
                   <button className="btn" type="button" onClick={() => void complete("/dashboard/floor")}>
                     Done · Hire on Floor
+                  </button>
+                  <button className="btn btn-ghost" type="button" onClick={() => void complete("/dashboard/campus")}>
+                    Done · Campus
                   </button>
                 </>
               )}

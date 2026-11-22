@@ -16,8 +16,8 @@ export default function HomePage() {
         <Link className="btn btn-ghost" href="/login">
           Sign in
         </Link>
-        <Link className="btn btn-ghost" href="/dashboard/floor">
-          Floor
+        <Link className="btn btn-ghost" href="/dashboard/campus">
+          Campus
         </Link>
         <Link className="btn btn-ghost" href="/dashboard/mind-map">
           Decision chain
