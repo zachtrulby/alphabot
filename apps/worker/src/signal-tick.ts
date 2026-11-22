@@ -256,7 +256,7 @@ async function tickSymbol(
     live,
     symbol,
     price: quoteMid(quote),
-    paperDeployedUsd: live ? undefined : await paperDeployed(prisma, ws.id),
+    paperDeployedUsd: live ? undefined : deployedUsd,
   });
   const decision = evaluateOrderIntent({ symbol, side: sig.action, notionalUsd: notional }, profile, ctx);
   await chain.add(
