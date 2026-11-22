@@ -14,6 +14,9 @@ import {
 } from "@/lib/gamified-agents";
 import { AgentEditorSheet } from "../../gamified/agent-editor-sheet";
 import { DashboardNav } from "../../dashboard-nav";
+import { Coachmark } from "../../components/coachmark";
+import { ViewToggle } from "../../components/view-toggle";
+import { COACH_KEYS } from "@/lib/coachmarks";
 import { DecisionStrip } from "../components/decision-strip";
 import { PnlHeader } from "../components/pnl-header";
 import { PriceChart, type ChartBar, type ChartMarker } from "../components/price-chart";
@@ -253,7 +256,8 @@ export function DeskClient({ agentId }: { agentId: string }) {
           </p>
         </div>
         <div className="row" style={{ gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
-          <DashboardNav includeHome={false} />
+          <ViewToggle />
+          <DashboardNav includeHome={false} hideFloorBoardroom />
           <button
             className="btn"
             type="button"
@@ -274,12 +278,25 @@ export function DeskClient({ agentId }: { agentId: string }) {
             Fire
           </button>
           <Link className="btn btn-ghost" href={`/dashboard/mind-map?agentId=${agent.id}`}>
-            Decision chain
+            Why (decision chain)
           </Link>
         </div>
       </div>
 
       {msg ? <p className="muted">{msg}</p> : null}
+
+      <Coachmark
+        storageKey={COACH_KEYS.desk}
+        className="desk-coach"
+        title="Watch the tape"
+        body={
+          botRunning
+            ? "Fills appear on the tape as this quant trades. Use Why (decision chain) for the forensic mind-map — not the main floor path."
+            : "Start this quant to see live fills. Chart markers and the decision strip explain entries; full mind-map stays under Why."
+        }
+        cta={botRunning ? undefined : "Start trading"}
+        onCta={botRunning ? undefined : () => void toggleRun()}
+      />
 
       <div style={{ marginTop: "1rem" }}>
         <PnlHeader

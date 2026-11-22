@@ -688,6 +688,108 @@ button {
   border-style: dashed;
 }
 
+/* Phase 5 — coachmarks + presence */
+.coachmark {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 0 0 1rem;
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  background:
+    linear-gradient(
+      120deg,
+      color-mix(in srgb, var(--accent) 12%, transparent),
+      color-mix(in srgb, var(--panel) 92%, #0b1018)
+    );
+  animation: coach-in 0.45s ease-out;
+}
+.coachmark-title {
+  display: block;
+  font-size: 0.95rem;
+}
+.coachmark-body {
+  margin: 0.3rem 0 0;
+  font-size: 0.85rem;
+  max-width: 40rem;
+}
+.coachmark-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+@keyframes coach-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.floor-card--enter {
+  animation: floor-card-enter 0.5s ease-out both;
+  animation-delay: var(--floor-stagger, 0ms);
+}
+@keyframes floor-card-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.floor-empty-presence {
+  animation: coach-in 0.5s ease-out;
+}
+.floor-card.is-live .mm-live-dot {
+  animation: floor-dot-blink 1.4s ease-in-out infinite;
+}
+@keyframes floor-dot-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.cm-layout--presence .cm-sidebar,
+.cm-layout--presence .cm-case {
+  animation: coach-in 0.4s ease-out;
+}
+.office-terminal {
+  animation: office-glow 4s ease-in-out infinite alternate;
+}
+@keyframes office-glow {
+  from {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  to {
+    box-shadow: 0 0 24px color-mix(in srgb, var(--ok) 12%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .coachmark,
+  .floor-card--enter,
+  .floor-empty-presence,
+  .cm-layout--presence .cm-sidebar,
+  .cm-layout--presence .cm-case,
+  .office-terminal {
+    animation: none;
+  }
+  .floor-card.is-live .mm-live-dot {
+    animation: none;
+  }
+}
+
 /* Floor ⇄ Boardroom toggle + Manager’s Office (Phase 4) */
 .view-toggle {
   display: inline-flex;
