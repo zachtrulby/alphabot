@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { signOut } from "next-auth/react";
 import { api } from "@/lib/api-client";
 import { DashboardNav } from "../dashboard-nav";
+import { BetaFeedbackPanel } from "../components/beta-feedback-panel";
 import { CampusMap, type CampusPeek } from "./components/campus-map";
 
 export function CampusClient() {
@@ -12,6 +13,7 @@ export function CampusClient() {
   const [botMode, setBotMode] = useState("paper");
   const [disabled, setDisabled] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     const res = await api<CampusPeek & { botMode?: string; error?: unknown }>("/api/v1/campus");
@@ -60,6 +62,19 @@ export function CampusClient() {
             {" · "}
             <span className={modeLive ? "warn" : undefined}>{modeLive ? "Live" : "Paper"} lane</span>
           </p>
+          <p className="campus-beta-note" role="note">
+            <span className="campus-beta-pill">Beta prototype</span>
+            Ticker House is early — rooms work; polish is still landing.{" "}
+            <button
+              type="button"
+              className="campus-text-btn"
+              onClick={() => setFeedbackOpen(true)}
+            >
+              Leave feedback
+            </button>
+            {" · "}
+            <Link href="/dashboard/feedback">President inbox</Link>
+          </p>
         </div>
         <div className="row" style={{ gap: "0.5rem", alignItems: "flex-start", flexWrap: "wrap" }}>
           <DashboardNav includeHome={false} />
@@ -73,12 +88,22 @@ export function CampusClient() {
 
       <CampusMap peek={peek} />
 
+      {feedbackOpen ? (
+        <BetaFeedbackPanel open={feedbackOpen} onOpenChange={setFeedbackOpen} />
+      ) : null}
+
       <p className="campus-footer muted">
         <Link href="/dashboard/campus">Campus</Link>
         <span aria-hidden>·</span>
         <Link href="/dashboard/arena">Arena</Link>
         <span aria-hidden>·</span>
         <Link href="/dashboard/connect/webull">Connect</Link>
+        <span aria-hidden>·</span>
+        <button className="campus-text-btn" type="button" onClick={() => setFeedbackOpen(true)}>
+          Beta feedback
+        </button>
+        <span aria-hidden>·</span>
+        <Link href="/dashboard/feedback">Feedback inbox</Link>
         <span aria-hidden>·</span>
         <button className="campus-text-btn" type="button" onClick={() => void refresh()}>
           Refresh plaques
