@@ -2,14 +2,64 @@ import type { StrategyProfile } from "@alphabot/core-domain";
 import { agentVersionConfigSchema, strategyPresets } from "@alphabot/core-domain";
 import { prisma } from "./prisma";
 
-/** Curated human labels for composite hires (O8 still open for generative). */
-export const CANDIDATE_NAME_BANK = [
-  "Abdul Goldenstein",
-  "Ralph Edminster",
-  "John Robin",
-  "Maris Chen-Vale",
-  "Helena Quill",
-  "Theo Blackwood",
+/** Given names for composite hires — sampled at random each generation. */
+const CANDIDATE_FIRST_NAMES = [
+  "Aisha",
+  "Amelia",
+  "Andre",
+  "Camille",
+  "Darius",
+  "Elena",
+  "Farah",
+  "Gabriel",
+  "Helena",
+  "Imani",
+  "Jonas",
+  "Keiko",
+  "Leo",
+  "Maris",
+  "Nadia",
+  "Omar",
+  "Priya",
+  "Quentin",
+  "Ravi",
+  "Sofia",
+  "Theo",
+  "Uma",
+  "Victor",
+  "Wendy",
+  "Yara",
+  "Zane",
+] as const;
+
+/** Surnames for composite hires — paired randomly with first names. */
+const CANDIDATE_LAST_NAMES = [
+  "Ashford",
+  "Blackwood",
+  "Calder",
+  "Davenport",
+  "Ellison",
+  "Fujimoto",
+  "Garcia",
+  "Hollis",
+  "Ibrahim",
+  "Jiang",
+  "Khan",
+  "Larsen",
+  "Moreau",
+  "Nguyen",
+  "Okoye",
+  "Patel",
+  "Quill",
+  "Reyes",
+  "Sato",
+  "Tanaka",
+  "Upton",
+  "Vargas",
+  "Whitfield",
+  "Xu",
+  "Young",
+  "Zimmerman",
 ] as const;
 
 export type HiringCandidate = {
@@ -26,6 +76,47 @@ export type HiringCandidate = {
 
 function clamp(n: number, lo: number, hi: number) {
   return Math.min(hi, Math.max(lo, n));
+}
+
+function pickIndex(max: number): number {
+  if (max <= 0) return 0;
+  if (typeof crypto !== "undefined" && "getRandomValues" in crypto) {
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    return buf[0]! % max;
+  }
+  return Math.floor(Math.random() * max);
+}
+
+function slugName(displayName: string): string {
+  return displayName.toLowerCase().replace(/\s+/g, "-");
+}
+
+/** Build `count` unique "First Last" labels; never reuse a fixed example order. */
+export function randomCandidateNames(count: number, avoid: ReadonlySet<string> = new Set()): string[] {
+  const out: string[] = [];
+  const used = new Set([...avoid].map((n) => n.toLowerCase()));
+  const maxAttempts = Math.max(count * 40, 80);
+
+  for (let attempt = 0; out.length < count && attempt < maxAttempts; attempt++) {
+    const first = CANDIDATE_FIRST_NAMES[pickIndex(CANDIDATE_FIRST_NAMES.length)]!;
+    const last = CANDIDATE_LAST_NAMES[pickIndex(CANDIDATE_LAST_NAMES.length)]!;
+    const name = `${first} ${last}`;
+    const key = name.toLowerCase();
+    if (used.has(key)) continue;
+    used.add(key);
+    out.push(name);
+  }
+
+  // Extremely unlikely fallback if the avoid-set is huge.
+  let n = 1;
+  while (out.length < count) {
+    const name = `Quant ${n++}`;
+    if (used.has(name.toLowerCase())) continue;
+    used.add(name.toLowerCase());
+    out.push(name);
+  }
+  return out;
 }
 
 function blendConfigs(parents: StrategyProfile[], displayName: string): StrategyProfile {
@@ -70,23 +161,31 @@ function bioFor(input: {
   ).slice(0, 280);
 }
 
-function seedCandidates(): HiringCandidate[] {
+async function existingAgentNames(workspaceId: string): Promise<Set<string>> {
+  const rows = await prisma.agent.findMany({
+    where: { workspaceId },
+    select: { displayName: true },
+  });
+  return new Set(rows.map((r) => r.displayName));
+}
+
+function seedCandidates(names: string[]): HiringCandidate[] {
   const presets = [
     strategyPresets.conservative,
     strategyPresets.balanced,
     strategyPresets.experimental,
   ];
-  const names = CANDIDATE_NAME_BANK.slice(0, 3);
-  return names.map((displayName, i) => {
+  return names.slice(0, 3).map((displayName, i) => {
     const base = presets[i]!;
     const hitRate = [0.62, 0.58, 0.55][i]!;
     const universe = base.monteCarloPaths * (8 + i * 3);
+    const profitVolumeUsd = [12_400, 9_800, 15_200][i]!;
     const config = { ...base, name: displayName };
     return {
-      id: `seed-${displayName.toLowerCase().replace(/\s+/g, "-")}`,
+      id: `seed-${slugName(displayName)}`,
       displayName,
       hitRate,
-      profitVolumeUsd: [12_400, 9_800, 15_200][i]!,
+      profitVolumeUsd,
       monteCarloUniverseSize: universe,
       sourceAgentIds: [],
       sourceMetricMode: "backtest",
@@ -94,7 +193,7 @@ function seedCandidates(): HiringCandidate[] {
       background: bioFor({
         displayName,
         hitRate,
-        profitVolumeUsd: [12_400, 9_800, 15_200][i]!,
+        profitVolumeUsd,
         universe,
         parents: [],
       }),
@@ -104,10 +203,11 @@ function seedCandidates(): HiringCandidate[] {
 
 /**
  * Past-performance aggregator: highest % hit-rate snapshots (prefer backtest),
- * composite strategy configs, human names + truncated executive bios.
+ * composite strategy configs, randomly chosen human names + truncated executive bios.
  */
 export async function generateHiringCandidates(workspaceId: string): Promise<HiringCandidate[]> {
   const modeOrder = ["backtest", "paper", "shadow", "live"] as const;
+  const avoid = await existingAgentNames(workspaceId);
 
   let snapshots = await prisma.agentMetricSnapshot.findMany({
     where: {
@@ -137,11 +237,12 @@ export async function generateHiringCandidates(workspaceId: string): Promise<Hir
   }
 
   const usable = snapshots.filter((s) => s.agent.activeVersion && Number(s.hitRate) > 0);
-  if (usable.length < 2) return seedCandidates();
+  if (usable.length < 2) return seedCandidates(randomCandidateNames(3, avoid));
 
   const ranked = usable.slice(0, 6);
+  const nameCount = Math.max(3, Math.ceil(ranked.length / 2));
+  const names = randomCandidateNames(nameCount, avoid);
   const candidates: HiringCandidate[] = [];
-  const nameCount = Math.min(CANDIDATE_NAME_BANK.length, Math.max(3, Math.ceil(ranked.length / 2)));
 
   for (let i = 0; i < nameCount; i++) {
     const a = ranked[i % ranked.length]!;
@@ -150,7 +251,7 @@ export async function generateHiringCandidates(workspaceId: string): Promise<Hir
     const configs = parents.map((p) =>
       agentVersionConfigSchema.parse(p.agent.activeVersion!.configJson),
     );
-    const displayName = CANDIDATE_NAME_BANK[i]!;
+    const displayName = names[i]!;
     const hitRate = clamp(
       parents.reduce((s, p) => s + Number(p.hitRate), 0) / parents.length,
       0,
@@ -162,7 +263,7 @@ export async function generateHiringCandidates(workspaceId: string): Promise<Hir
     );
     const config = blendConfigs(configs, displayName);
     candidates.push({
-      id: `cand-${displayName.toLowerCase().replace(/\s+/g, "-")}-${parents.map((p) => p.agentId.slice(0, 4)).join("")}`,
+      id: `cand-${slugName(displayName)}-${parents.map((p) => p.agentId.slice(0, 4)).join("")}`,
       displayName,
       hitRate,
       profitVolumeUsd,
