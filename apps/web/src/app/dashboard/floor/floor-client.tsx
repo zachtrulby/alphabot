@@ -16,6 +16,7 @@ import {
   workspaceLane,
 } from "@/lib/gamified-agents";
 import { DashboardNav } from "../dashboard-nav";
+import { ViewToggle } from "../components/view-toggle";
 import {
   AgentEditorSheet,
   type AgentEditorCreateSeed,
@@ -239,8 +240,9 @@ export function FloorClient() {
             {atCap ? " · at cap" : ""}
           </p>
         </div>
-        <div className="row" style={{ gap: "0.5rem", alignItems: "flex-start" }}>
-          <DashboardNav includeHome={false} />
+        <div className="row" style={{ gap: "0.5rem", alignItems: "flex-start", flexWrap: "wrap" }}>
+          <ViewToggle />
+          <DashboardNav includeHome={false} hideFloorBoardroom />
         </div>
       </div>
 
@@ -248,8 +250,11 @@ export function FloorClient() {
         <button className="btn" type="button" onClick={() => openHire(BASIC_STRATEGY_SEED)}>
           Hire quant
         </button>
+        <Link className="btn" href="/dashboard/floor/office">
+          Manager’s Office
+        </Link>
         <Link className="btn btn-ghost" href="/dashboard/committee">
-          Committee →
+          Boardroom →
         </Link>
         <Link className="btn btn-ghost" href="/dashboard/legacies">
           Wall of Legacies →

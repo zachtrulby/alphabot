@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getWorkspaceForUser } from "@/lib/workspace";
 import { isGamifiedAgentsEnabled, serializeSnapshot } from "@/lib/agents";
 import { serializeHrProposal, serializeTradingDecision } from "@/lib/committee";
+import { serializeBoardReport } from "@/lib/board-reports";
 
 /** Steering Committee aggregate: HR queue + trading evals + Arena-lite board. */
 export async function GET(req: Request) {
@@ -19,7 +20,7 @@ export async function GET(req: Request) {
   const tradingStatus = url.searchParams.get("tradingStatus") ?? "open";
   const mode = url.searchParams.get("mode") ?? (ws.botMode.startsWith("live") ? "live" : "paper");
 
-  const [hrProposals, tradingDecisions, snapshots, agents] = await Promise.all([
+  const [hrProposals, tradingDecisions, snapshots, agents, boardReports] = await Promise.all([
     prisma.committeeHrProposal.findMany({
       where: {
         workspaceId: ws.id,
@@ -57,6 +58,11 @@ export async function GET(req: Request) {
       where: { workspaceId: ws.id, archivedAt: null },
       select: { id: true, displayName: true },
       orderBy: { displayName: "asc" },
+    }),
+    prisma.boardReport.findMany({
+      where: { workspaceId: ws.id, status: "sent" },
+      orderBy: { sentAt: "desc" },
+      take: 20,
     }),
   ]);
 
@@ -104,6 +110,7 @@ export async function GET(req: Request) {
     metricMode: mode,
     hrProposals: hrProposals.map(serializeHrProposal),
     tradingDecisions: tradingDecisions.map(serializeTradingDecision),
+    boardReports: boardReports.map(serializeBoardReport),
     performance,
     roster: agents,
     pendingHrCount: hrProposals.filter((p) => p.status === "pending").length,

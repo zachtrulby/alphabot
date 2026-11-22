@@ -688,6 +688,123 @@ button {
   border-style: dashed;
 }
 
+/* Floor ⇄ Boardroom toggle + Manager’s Office (Phase 4) */
+.view-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--panel) 80%, #0b1018);
+}
+.view-toggle-btn {
+  padding: 0.35rem 0.75rem;
+  font-size: 0.82rem;
+  text-decoration: none;
+  color: inherit;
+  border-right: 1px solid var(--border);
+}
+.view-toggle-btn:last-child {
+  border-right: none;
+}
+.view-toggle-btn.is-active {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+}
+.office-shell {
+  max-width: 960px;
+}
+.office-tabs {
+  display: inline-flex;
+  gap: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.15rem;
+}
+.office-tab {
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 0.35rem 0.7rem;
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+}
+.office-tab.is-active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.office-terminal {
+  padding: 0;
+  overflow: hidden;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, #0d1a14 55%, var(--panel)), var(--panel));
+  border-color: color-mix(in srgb, var(--ok) 25%, var(--border));
+}
+.office-terminal-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, #0b1018 70%, transparent);
+}
+.office-terminal-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--border) 80%, #888);
+}
+.office-terminal-dot:nth-child(1) {
+  background: #f87171;
+}
+.office-terminal-dot:nth-child(2) {
+  background: #fbbf24;
+}
+.office-terminal-dot:nth-child(3) {
+  background: #34d399;
+}
+.office-pane {
+  padding: 1rem 1.1rem 1.15rem;
+}
+.office-cand-list,
+.office-report-list {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  display: grid;
+  gap: 0.85rem;
+}
+.office-cand,
+.office-report {
+  display: grid;
+  gap: 0.65rem;
+  padding-bottom: 0.85rem;
+  border-bottom: 1px solid var(--border);
+}
+.office-cand:last-child,
+.office-report:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.office-input {
+  display: block;
+  width: 100%;
+  margin: 0.25rem 0 0.65rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #0b1018;
+  color: inherit;
+  font: inherit;
+}
+.office-textarea {
+  resize: vertical;
+  min-height: 7rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+}
+
 /* Steering Committee Phase 3 */
 .cm-shell {
   max-width: 1120px;

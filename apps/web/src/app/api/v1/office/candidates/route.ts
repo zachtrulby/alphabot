@@ -1,0 +1,107 @@
+import { auth } from "@/auth";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { agentVersionConfigSchema } from "@alphabot/core-domain";
+import { getWorkspaceForUser } from "@/lib/workspace";
+import { createAgentWithVersion, isGamifiedAgentsEnabled } from "@/lib/agents";
+import { generateHiringCandidates } from "@/lib/office-candidates";
+import { prisma } from "@/lib/prisma";
+
+export async function GET() {
+  const session = await auth();
+  if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const ws = await getWorkspaceForUser(session.user.id);
+  if (!(await isGamifiedAgentsEnabled(ws.id))) {
+    return NextResponse.json({ error: "Feature disabled" }, { status: 404 });
+  }
+
+  const candidates = await generateHiringCandidates(ws.id);
+  return NextResponse.json({ candidates });
+}
+
+const hireSchema = z.object({
+  /** hire = President direct; propose = Phase 3 HR queue */
+  mode: z.enum(["hire", "propose"]).default("hire"),
+  displayName: z.string().min(1).max(80),
+  config: agentVersionConfigSchema,
+  background: z.string().max(500).optional(),
+  changeSummary: z.string().max(500).optional(),
+  activate: z.boolean().optional().default(true),
+});
+
+export async function POST(req: Request) {
+  const session = await auth();
+  if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const ws = await getWorkspaceForUser(session.user.id);
+  if (!(await isGamifiedAgentsEnabled(ws.id))) {
+    return NextResponse.json({ error: "Feature disabled" }, { status: 404 });
+  }
+
+  const parsed = hireSchema.safeParse(await req.json().catch(() => ({})));
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid body", details: parsed.error.flatten() }, { status: 400 });
+  }
+
+  const { mode, displayName, config, background, changeSummary, activate } = parsed.data;
+  const summary =
+    changeSummary ??
+    `Hired from Manager’s Office candidate${background ? `: ${background.slice(0, 120)}` : ""}`;
+
+  if (mode === "propose") {
+    const proposal = await prisma.committeeHrProposal.create({
+      data: {
+        workspaceId: ws.id,
+        action: "hire",
+        status: "pending",
+        rationale: null,
+        payloadJson: {
+          displayName,
+          config,
+          changeSummary: summary,
+          background: background ?? null,
+        },
+        createdBy: "board",
+      },
+    });
+    await prisma.auditEvent.create({
+      data: {
+        userId: session.user.id,
+        action: "office_candidate_propose_hire",
+        metaJson: { proposalId: proposal.id, displayName },
+      },
+    });
+    return NextResponse.json(
+      { mode: "propose", proposalId: proposal.id, displayName },
+      { status: 201 },
+    );
+  }
+
+  const created = await createAgentWithVersion({
+    workspaceId: ws.id,
+    userId: session.user.id,
+    displayName,
+    origin: "preset",
+    config,
+    changeSummary: summary,
+    activate,
+    createdBy: "system",
+  });
+
+  await prisma.auditEvent.create({
+    data: {
+      userId: session.user.id,
+      action: "office_candidate_hire",
+      metaJson: { agentId: created.agent.id, displayName },
+    },
+  });
+
+  return NextResponse.json(
+    {
+      mode: "hire",
+      agentId: created.agent.id,
+      displayName: created.agent.displayName,
+      versionId: created.version.id,
+    },
+    { status: 201 },
+  );
+}
