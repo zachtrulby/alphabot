@@ -82,9 +82,11 @@ export async function GET() {
       const bot = botByAgent.get(a.id) ?? null;
       const dayStart = new Date();
       dayStart.setHours(0, 0, 0, 0);
-      const ledger = a.tradeOutcomes.filter(
-        (o) => o.side !== "hold" || Math.abs(Number(o.pnlUsd)) > 1e-9,
-      );
+      const ledger = a.tradeOutcomes.filter((o) => {
+        const pnl = Math.abs(Number(o.pnlUsd));
+        if (o.side === "hold" || o.side === "buy") return pnl > 1e-9;
+        return true;
+      });
       const peek = ledger.slice(0, 5).map((o) => ({
         id: o.id,
         symbol: o.symbol,

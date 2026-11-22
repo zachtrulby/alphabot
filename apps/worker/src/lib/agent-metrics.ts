@@ -189,7 +189,11 @@ export async function refreshModeSnapshots(
         },
         orderBy: { resolvedAt: "asc" },
       })
-    ).filter((o) => o.side !== "hold" || Math.abs(Number(o.pnlUsd)) > 1e-9);
+    ).filter((o) => {
+      const pnl = Math.abs(Number(o.pnlUsd));
+      if (o.side === "hold" || o.side === "buy") return pnl > 1e-9;
+      return true;
+    });
     const summary = summarizeOutcomes(outcomes.map((o) => ({ hit: o.hit, pnlUsd: Number(o.pnlUsd) })));
     const watermark = outcomes.at(-1)?.resolvedAt ?? null;
     await upsertSnapshot(prisma, {
