@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-/** V2 primary product surfaces (Connect = onboarding, not a parallel V1 app). */
+/** V2 primary product surfaces — Floor is home; Legacies holds Fired quants. */
 export const DASHBOARD_PRIMARY_NAV = [
-  { href: "/dashboard/agents", label: "Agents", match: "/dashboard/agents" },
+  { href: "/dashboard/floor", label: "Floor", match: "/dashboard/floor" },
+  { href: "/dashboard/legacies", label: "Legacies", match: "/dashboard/legacies" },
   { href: "/dashboard/arena", label: "Arena", match: "/dashboard/arena" },
-  { href: "/dashboard/mind-map", label: "Mind map", match: "/dashboard/mind-map" },
   { href: "/dashboard/connect/webull", label: "Connect", match: "/dashboard/connect" },
 ] as const;
 
@@ -19,25 +19,29 @@ export function DashboardNav(props: { includeHome?: boolean }) {
     <nav className="dash-nav" aria-label="Primary">
       {includeHome ? (
         <Link
-          className={`btn btn-ghost dash-nav-link${pathname === "/dashboard" ? " is-active" : ""}`}
-          href="/dashboard"
+          className={`btn btn-ghost dash-nav-link${
+            pathname === "/dashboard" || pathname.startsWith("/dashboard/floor") ? " is-active" : ""
+          }`}
+          href="/dashboard/floor"
         >
-          Home
+          Floor
         </Link>
       ) : null}
-      {DASHBOARD_PRIMARY_NAV.map((item) => {
-        const active = pathname === item.match || pathname.startsWith(`${item.match}/`);
-        return (
-          <Link
-            key={item.href}
-            className={`btn btn-ghost dash-nav-link${active ? " is-active" : ""}`}
-            href={item.href}
-            aria-current={active ? "page" : undefined}
-          >
-            {item.label}
-          </Link>
-        );
-      })}
+      {DASHBOARD_PRIMARY_NAV.filter((item) => (includeHome ? item.href !== "/dashboard/floor" : true)).map(
+        (item) => {
+          const active = pathname === item.match || pathname.startsWith(`${item.match}/`);
+          return (
+            <Link
+              key={item.href}
+              className={`btn btn-ghost dash-nav-link${active ? " is-active" : ""}`}
+              href={item.href}
+              aria-current={active ? "page" : undefined}
+            >
+              {item.label}
+            </Link>
+          );
+        },
+      )}
     </nav>
   );
 }

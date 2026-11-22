@@ -1,9 +1,10 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
-import { AgentDetailClient } from "./agent-detail-client";
 
-export default async function AgentDetailPage() {
+/** Agent detail moved to Live Desk under Floor. */
+export default async function AgentDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
-  return <AgentDetailClient />;
+  const { id } = await params;
+  redirect(`/dashboard/floor/${id}`);
 }

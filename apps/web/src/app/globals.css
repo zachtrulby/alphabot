@@ -573,6 +573,66 @@ button {
 .ag-card.is-active {
   border-color: color-mix(in srgb, var(--ok) 45%, var(--border));
 }
+
+/* Trading Floor Phase 0 */
+.floor-shell {
+  max-width: 1100px;
+}
+.floor-card {
+  position: relative;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.floor-card.is-live {
+  border-color: color-mix(in srgb, var(--ok) 55%, var(--border));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ok) 25%, transparent);
+  animation: floor-live-pulse 2.4s ease-in-out infinite;
+}
+.floor-card.is-idle {
+  opacity: 0.92;
+}
+.floor-card-link {
+  display: grid;
+  gap: 0.45rem;
+  text-decoration: none;
+  color: inherit;
+}
+.floor-card-hint {
+  margin: 0;
+  font-size: 0.78rem;
+}
+.desk-layout {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: 1fr 1fr;
+}
+.desk-chart-stub {
+  min-height: 160px;
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--panel) 85%, #0b1018), var(--panel));
+}
+.legacy-card {
+  opacity: 0.9;
+  border-style: dashed;
+}
+@keyframes floor-live-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ok) 20%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 28%, transparent);
+  }
+}
+@media (max-width: 800px) {
+  .desk-layout {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .floor-card.is-live {
+    animation: none;
+  }
+}
 .ag-mini-stats {
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;

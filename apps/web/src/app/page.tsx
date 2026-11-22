@@ -16,14 +16,11 @@ export default function HomePage() {
         <Link className="btn btn-ghost" href="/login">
           Sign in
         </Link>
-        <Link className="btn btn-ghost" href="/dashboard">
-          Dashboard
-        </Link>
-        <Link className="btn btn-ghost" href="/dashboard/agents">
-          Agents
+        <Link className="btn btn-ghost" href="/dashboard/floor">
+          Floor
         </Link>
         <Link className="btn btn-ghost" href="/dashboard/mind-map">
-          Mind map
+          Decision chain
         </Link>
       </div>
     </main>

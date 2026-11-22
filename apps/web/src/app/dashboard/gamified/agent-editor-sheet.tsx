@@ -338,11 +338,11 @@ export function AgentEditorSheet({
         className="ag-sheet"
         role="dialog"
         aria-modal="true"
-        aria-label={isEdit ? "Edit agent" : "New agent"}
+        aria-label={isEdit ? "Modify quant" : "Hire quant"}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="row" style={{ justifyContent: "space-between", marginBottom: "0.75rem" }}>
-          <h2 style={{ margin: 0, fontSize: "1.15rem" }}>{isEdit ? "Edit agent" : "New agent"}</h2>
+          <h2 style={{ margin: 0, fontSize: "1.15rem" }}>{isEdit ? "Modify quant" : "Hire quant"}</h2>
           <button className="btn btn-ghost" type="button" onClick={onClose}>
             Close
           </button>
@@ -609,7 +609,7 @@ export function AgentEditorSheet({
             disabled={busy || (isEdit && !dirty && !activateAfter)}
             onClick={() => void save()}
           >
-            Save agent
+            {isEdit ? "Modify quant" : "Hire quant"}
           </button>
           <button
             className="btn btn-ghost"
@@ -617,7 +617,7 @@ export function AgentEditorSheet({
             disabled={busy}
             onClick={() => void save({ watch: true })}
           >
-            Save &amp; watch
+            {isEdit ? "Modify & open desk" : "Hire & open desk"}
           </button>
           {isEdit && dirty ? (
             <button
