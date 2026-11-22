@@ -96,7 +96,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, inbox });
   }
 
-  // send_canned
+  if (parsed.data.action !== "send_canned") {
+    return NextResponse.json({ error: "Unsupported action" }, { status: 400 });
+  }
+
   const snap = await floorWidePnl(ws.id, mode);
   const canned = cannedReportsFor(snap).find((c) => c.id === parsed.data.cannedId);
   if (!canned) return NextResponse.json({ error: "Unknown canned report" }, { status: 404 });
