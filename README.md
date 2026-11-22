@@ -40,11 +40,12 @@ Alphabot is a V2 algorithmic trading workspace: **gamified Agents / Arena**, an 
 
 | Feature | What you get |
 |---|---|
-| **Agents** | Collection grid at `/dashboard/agents` — create / edit / activate / clone strategy bots (feature flag `gamified_agents`) |
+| **Campus (Ticker House)** | Authenticated home at `/dashboard/campus` — click zones into Floor, Manager’s Office, Boardroom, Legacies |
+| **Trading Floor / Live Desk** | Hire / Modify / Fire quants; desk has chart, tape, PnL, and forensic Why → mind-map |
+| **Boardroom / Office / Legacies** | Steering Committee (President HR locks), Manager’s Office reports/candidates, soft-archived quants |
 | **Arena** | Mode-honest leaderboards at `/dashboard/arena` — hit-rate and profit volume per backtest / shadow / paper / live |
-| **Strategy mind map** | Live decision chain (Market → … → Fill), stage chips, live fill strip, `+$notional` bursts; active agent chip + arena snapshot |
 | **Connect Webull** | Risk questionnaire → budget / loss limit → market data → broker validate + test order → equity presets → go-live checklist |
-| **Getting Started** | First-run walkthrough after register (`/dashboard/getting-started`) — paper path + sandbox key entry |
+| **Getting Started** | First-run walkthrough after register (`/dashboard/getting-started`) — paper path + sandbox key entry → Campus / Floor |
 | **Paper trading** | Simulated portfolio fills against quotes. No broker keys required. Ops walkthrough: [`docs/quick-start-paper-trading.md`](docs/quick-start-paper-trading.md) |
 | **Trading modes** | Paper → Shadow → Live (limited) → Live (full), with the same policy engine throughout |
 | **Market data** | Free real-time IEX bid/ask via Alpaca or Tiingo; Finnhub as freshness check; mock feed for demos |
@@ -159,16 +160,17 @@ Connect under Getting Started (mock one-click) or **Connect → Market data**.
 
 ## Usage overview
 
-Primary product IA after sign-in (`/dashboard`):
+Primary product IA after sign-in (`/dashboard` → Campus):
 
 | Surface | Job |
 |---|---|
-| **Agents** | Collection + create/edit/activate strategy bots |
+| **Campus** | Ticker House HQ map — enter Floor / Office / Boardroom / Legacies |
+| **Floor + Desk** | Live quants; Hire / Modify / Fire; desk chart + tape + Why |
+| **Boardroom / Office** | Committee trading + HR proposals; Manager reports & candidates |
 | **Arena** | Rankings by hit-rate and profit volume (per mode) |
-| **Strategy mind map** | Live decision chain and fill theater |
 | **Connect** | Broker / market-data onboarding (Webull wizard) |
 
-**Dashboard hub** (`/dashboard`) links those four surfaces and keeps workspace mode / kill switch / budget controls. **Getting Started** remains the first-run walkthrough (not primary nav). The former V1 wizard-first dashboard UI is preserved under `/dashboard/legacy` and **redirects** to the V2 hub until wiring is reconciled.
+**Getting Started** remains the first-run walkthrough (not primary nav). Deprecated redirects: `/dashboard/agents` → Floor, `/dashboard/agents/[id]` → Desk, `/dashboard/legacy` → Campus. Mind-map is a desk forensic deep link, not primary nav.
 
 **Scheduler:** ~every 15 minutes while the bot is started (paper also ticks when the market is closed). Reconcile ~every 30 seconds when the market is open or an order is working.
 
@@ -182,7 +184,7 @@ Don’t skip stages — each unlocks a stronger kind of order.
 
 | Stage | Goal |
 |---|---|
-| **1. Paper** | Agents + mind map ([paper quick start](docs/quick-start-paper-trading.md)) |
+| **1. Paper** | Campus → Floor Hire + desk tape ([paper quick start](docs/quick-start-paper-trading.md)) |
 | **2. Mock Connect** | Questionnaire, budget, mock feed/broker, validate + test order, activate an agent |
 | **3. Webull sandbox** | Real sandbox keys + real IEX feed; stay on paper or move to **shadow** for ≥1 session |
 | **4. Shadow (multi-session)** | Full pipeline on your account data; no orders. Novices also wait 7 days after sandbox test |

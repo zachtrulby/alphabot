@@ -278,7 +278,7 @@ export function AgentEditorSheet({
             method: "POST",
             json: {
               config: bodyConfig,
-              changeSummary: "Edited from Agents UI",
+              changeSummary: "Edited from Floor",
               activate: activateAfter,
             },
           });
@@ -311,7 +311,7 @@ export function AgentEditorSheet({
                 ? "Created from preset"
                 : origin === "clone"
                   ? "Created from clone"
-                  : "Created from Agents UI",
+                  : "Created from Floor",
           },
         });
         if (!r.ok) {
