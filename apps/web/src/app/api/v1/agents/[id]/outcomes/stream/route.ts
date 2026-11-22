@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getWorkspaceForUser } from "@/lib/workspace";
 import { isGamifiedAgentsEnabled } from "@/lib/agents";
 import { metricModeSchema } from "@alphabot/core-domain";
+import { isLedgerOutcome } from "@/lib/outcomes";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,16 +43,21 @@ export async function GET(req: Request, ctx: Ctx) {
       const tick = async () => {
         if (closed) return;
         try {
-          const rows = await prisma.agentTradeOutcome.findMany({
-            where: {
-              agentId: id,
-              workspaceId: ws.id,
-              ...(mode ? { metricMode: mode } : {}),
-            },
-            orderBy: [{ resolvedAt: "desc" }, { id: "desc" }],
-            take: 40,
-          });
-          const sig = `${rows.length}:${rows[0]?.id ?? ""}:${rows[0]?.resolvedAt?.toISOString() ?? ""}`;
+          const rows = (
+            await prisma.agentTradeOutcome.findMany({
+              where: {
+                agentId: id,
+                workspaceId: ws.id,
+                ...(mode ? { metricMode: mode } : {}),
+              },
+              orderBy: [{ resolvedAt: "desc" }, { id: "desc" }],
+              take: 80,
+            })
+          )
+            .filter((o) => isLedgerOutcome({ side: o.side, pnlUsd: o.pnlUsd }))
+            .slice(0, 40);
+          // Include pnl so standing MTM upserts refresh the tape without a new row id.
+          const sig = rows.map((r) => `${r.id}:${r.pnlUsd}:${r.resolvedAt.toISOString()}`).join("|");
           if (sig === lastSig) {
             controller.enqueue(encoder.encode(`: ping\n\n`));
             return;

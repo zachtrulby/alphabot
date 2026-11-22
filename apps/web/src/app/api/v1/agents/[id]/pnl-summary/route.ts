@@ -5,6 +5,7 @@ import { metricModeSchema } from "@alphabot/core-domain";
 import { prisma } from "@/lib/prisma";
 import { getWorkspaceForUser } from "@/lib/workspace";
 import { isGamifiedAgentsEnabled } from "@/lib/agents";
+import { isLedgerOutcome } from "@/lib/outcomes";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -37,15 +38,17 @@ export async function GET(req: Request, ctx: Ctx) {
     return NextResponse.json({ error: "Invalid query", details: parsed.error.flatten() }, { status: 400 });
   }
 
-  const outcomes = await prisma.agentTradeOutcome.findMany({
-    where: {
-      agentId: id,
-      workspaceId: ws.id,
-      ...(parsed.data.mode ? { metricMode: parsed.data.mode } : {}),
-    },
-    select: { pnlUsd: true, resolvedAt: true },
-    orderBy: { resolvedAt: "asc" },
-  });
+  const outcomes = (
+    await prisma.agentTradeOutcome.findMany({
+      where: {
+        agentId: id,
+        workspaceId: ws.id,
+        ...(parsed.data.mode ? { metricMode: parsed.data.mode } : {}),
+      },
+      select: { side: true, pnlUsd: true, resolvedAt: true },
+      orderBy: { resolvedAt: "asc" },
+    })
+  ).filter((o) => isLedgerOutcome(o));
 
   const byDay = new Map<string, number>();
   let total = 0;
