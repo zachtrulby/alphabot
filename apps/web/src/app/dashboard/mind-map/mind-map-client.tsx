@@ -500,15 +500,15 @@ export function MindMapClient({
               Alphabot · algorithmic trading
             </p>
             <h1 style={{ margin: "0.2rem 0 0", fontSize: "1.75rem", letterSpacing: "-0.02em" }}>
-              Strategy mind map
+              Decision chain
             </h1>
           </div>
           <DashboardNav />
         </div>
 
         <p className="muted" style={{ marginTop: 0, maxWidth: "42rem" }}>
-          Build custom trading strategy bots at scale. Follow each decision chain live, rate fills
-          objectively against your model, and feed outcomes back so the bot can improve.
+          Forensic “why” layer for a quant — open from a Live Desk. Follow each decision chain live,
+          rate fills against the model, and feed outcomes back. Primary trading home is the Floor.
         </p>
 
         <div className="row" style={{ justifyContent: "space-between", alignItems: "stretch", gap: "0.75rem", marginBottom: "0.35rem" }}>

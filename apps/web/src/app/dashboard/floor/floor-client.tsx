@@ -17,6 +17,8 @@ import {
 } from "@/lib/gamified-agents";
 import { DashboardNav } from "../dashboard-nav";
 import { ViewToggle } from "../components/view-toggle";
+import { Coachmark } from "../components/coachmark";
+import { COACH_KEYS } from "@/lib/coachmarks";
 import {
   AgentEditorSheet,
   type AgentEditorCreateSeed,
@@ -263,8 +265,25 @@ export function FloorClient() {
 
       {msg ? <p className="muted">{msg}</p> : null}
 
+      <Coachmark
+        storageKey={COACH_KEYS.floor}
+        className="floor-coach"
+        title={empty ? "Welcome to the Floor" : "Open a live desk"}
+        body={
+          empty
+            ? `Hire Basic strategy first, then Start trading (up to ${maxConcurrent} concurrent). Manager’s Office has named candidates; Boardroom is for HR clearance.`
+            : "Click a card for chart + tape. Live cards pulse while running. Fire soft-archives to Legacies — never hard-deletes."
+        }
+        cta={empty ? "Hire Basic strategy" : "Manager’s Office"}
+        onCta={
+          empty
+            ? () => openHire(BASIC_STRATEGY_SEED)
+            : () => router.push("/dashboard/floor/office")
+        }
+      />
+
       {empty ? (
-        <section className="card ag-empty">
+        <section className="card ag-empty floor-empty-presence">
           <h2 style={{ marginTop: 0 }}>Hire your first quant</h2>
           <p className="muted">
             Novices typically start with <strong>Basic strategy</strong> — then Start trading (up to{" "}
@@ -280,15 +299,16 @@ export function FloorClient() {
           </div>
         </section>
       ) : (
-        <div className="ag-grid floor-grid">
-          {agents.map((agent) => {
+        <div className="ag-grid floor-grid floor-grid--presence">
+          {agents.map((agent, index) => {
             const snap = snapshotForMode(agent.metrics, lane, "30d");
             const live = agent.botStatus === "running";
             const peek = agent.tapePeek ?? [];
             return (
               <article
                 key={agent.id}
-                className={`ag-card floor-card${agent.isActive ? " is-active" : ""}${
+                style={{ ["--floor-stagger" as string]: `${Math.min(index, 8) * 40}ms` }}
+                className={`ag-card floor-card floor-card--enter${agent.isActive ? " is-active" : ""}${
                   live ? " is-live" : " is-idle"
                 }${modeLive && live ? " is-live-mode" : ""}`}
               >

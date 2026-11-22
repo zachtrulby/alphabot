@@ -1,10 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errText } from "@/lib/api-client";
 import { DashboardNav } from "../dashboard-nav";
 import { ViewToggle } from "../components/view-toggle";
+import { Coachmark } from "../components/coachmark";
+import { COACH_KEYS } from "@/lib/coachmarks";
 import { EscalationQueue, type QueueItem } from "./components/escalation-queue";
 import { CasePanel, type HrCase, type TradingCase } from "./components/case-panel";
 import { RosterActions, type PerformanceRow } from "./components/roster-actions";
@@ -31,6 +34,7 @@ type CommitteeResponse = {
 };
 
 export function CommitteeClient() {
+  const router = useRouter();
   const [data, setData] = useState<CommitteeResponse | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [disabled, setDisabled] = useState(false);
@@ -279,7 +283,16 @@ export function CommitteeClient() {
 
       {msg ? <p className="muted">{msg}</p> : null}
 
-      <div className="cm-layout">
+      <Coachmark
+        storageKey={COACH_KEYS.boardroom}
+        className="boardroom-coach"
+        title="You are Board President"
+        body="Only HR (Hire / Modify / Fire) needs your Clear or Reject — Fire proposals require a rationale. Trading decisions are board-owned and can apply without your vote."
+        cta="Back to Floor"
+        onCta={() => router.push("/dashboard/floor")}
+      />
+
+      <div className="cm-layout cm-layout--presence">
         <aside className="card cm-sidebar">
           <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Queues</h2>
           <EscalationQueue
