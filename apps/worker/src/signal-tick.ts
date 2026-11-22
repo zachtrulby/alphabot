@@ -244,10 +244,10 @@ async function tickSymbol(
   const heldLive = live?.book.positions.find((p) => p.symbol === symbol);
   const paperPos = !live ? (await paperPositions(prisma, ws.id)).find((p) => p.symbol === symbol) : null;
   const sellQty = live ? (heldLive?.quantity ?? 0) : (paperPos?.qty ?? 0);
-  const paperDeployed = live ? (live.book.deployedCapitalUsd ?? 0) : await paperDeployed(prisma, ws.id);
+  const deployedUsd = live ? (live.book.deployedCapitalUsd ?? 0) : await paperDeployedUsd(prisma, ws.id);
   const notional =
     sig.action === "buy"
-      ? Math.max(0, Math.min(profile.maxNotionalUsd, budget - paperDeployed))
+      ? Math.max(0, Math.min(profile.maxNotionalUsd, budget - deployedUsd))
       : sellQty * quoteMid(quote);
   const ctx = await buildPolicyContext(prisma, {
     ws,
@@ -372,7 +372,7 @@ async function paperHolding(prisma: PrismaClient, workspaceId: string, symbol: s
   return (await paperPositions(prisma, workspaceId)).some((p) => p.symbol === symbol && p.qty > 0);
 }
 
-async function paperDeployed(prisma: PrismaClient, workspaceId: string): Promise<number> {
+async function paperDeployedUsd(prisma: PrismaClient, workspaceId: string): Promise<number> {
   return (await paperPositions(prisma, workspaceId)).reduce((a, p) => a + p.qty * p.avgPx, 0);
 }
 
