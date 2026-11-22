@@ -31,7 +31,7 @@ export async function GET() {
         metricSnapshots: { where: { scopeKey: "", window: "30d" } },
         tradeOutcomes: {
           orderBy: { resolvedAt: "desc" },
-          take: 12,
+          take: 40,
           select: {
             id: true,
             symbol: true,
@@ -80,7 +80,9 @@ export async function GET() {
     maxConcurrent: MAX_CONCURRENT_QUANTS,
     agents: agents.map((a) => {
       const bot = botByAgent.get(a.id) ?? null;
-      const peek = a.tradeOutcomes.slice(0, 3).map((o) => ({
+      const dayStart = new Date();
+      dayStart.setHours(0, 0, 0, 0);
+      const peek = a.tradeOutcomes.slice(0, 5).map((o) => ({
         id: o.id,
         symbol: o.symbol,
         side: o.side,
@@ -88,10 +90,19 @@ export async function GET() {
         resolvedAt: o.resolvedAt.toISOString(),
         metricMode: o.metricMode,
       }));
+      // Spark: cumulative realized PnL across recent resolved fills/holds (holds = 0).
+      let cum = 0;
       const spark = a.tradeOutcomes
         .slice()
         .reverse()
-        .map((o) => Number(o.pnlUsd));
+        .map((o) => {
+          cum += Number(o.pnlUsd);
+          return cum;
+        });
+      const sessionPnlUsd = a.tradeOutcomes
+        .filter((o) => o.resolvedAt >= dayStart)
+        .reduce((s, o) => s + Number(o.pnlUsd), 0);
+      const totalPnlUsd = a.tradeOutcomes.reduce((s, o) => s + Number(o.pnlUsd), 0);
       return {
         id: a.id,
         slug: a.slug,
@@ -107,6 +118,8 @@ export async function GET() {
         metrics: a.metricSnapshots.map(serializeSnapshot),
         tapePeek: peek,
         spark,
+        sessionPnlUsd,
+        totalPnlUsd,
         createdAt: a.createdAt.toISOString(),
         updatedAt: a.updatedAt.toISOString(),
       };

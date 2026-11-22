@@ -35,7 +35,12 @@ export class MockMarketData implements MarketDataPort {
     const base = this.opts.basePrice?.(symbol) ?? 10 + (hash(symbol) % 60);
     const t = ts / 3_600_000;
     const phase = (hash(symbol) % 1000) / 100;
-    return base * (1 + 0.02 * Math.sin(t / 3 + phase) + 0.005 * Math.sin(t * 2.7 + phase * 2));
+    // Higher-frequency noise + periodic dips so paper/mock mean-reversion actually fires (POC).
+    const noise = 0.018 * Math.sin(t * 5.3 + phase * 1.7);
+    const hourBucket = Math.floor(t);
+    const dipRoll = hash(`${symbol}:dip:${hourBucket}`) % 100;
+    const dip = dipRoll < 28 ? -0.045 - (dipRoll % 10) / 1000 : dipRoll > 88 ? 0.025 : 0;
+    return base * (1 + 0.02 * Math.sin(t / 3 + phase) + 0.005 * Math.sin(t * 2.7 + phase * 2) + noise + dip);
   }
 
   async getQuote(symbol: string): Promise<Quote> {

@@ -207,6 +207,26 @@ async function tickSymbol(
   // 4. Signal
   await chain.add("Signal", `${sig.action.toUpperCase()}${sig.action === "hold" ? "" : ` · ${sig.urgency} urgency`}`, sig.reason, json(sig));
   if (sig.action === "hold") {
+    // Surface holds on Floor cards (tape + decisionCount) in paper/mock POC.
+    if (mode === "paper" && c.agentId && c.agentVersionId) {
+      try {
+        const { recordRealizedOutcome } = await import("./lib/agent-metrics.js");
+        await recordRealizedOutcome(prisma, {
+          workspaceId: ws.id,
+          agent: { agentId: c.agentId, agentVersionId: c.agentVersionId },
+          metricMode: "paper",
+          botMode: "paper",
+          symbol,
+          side: "hold",
+          pnlUsd: 0,
+          notionalUsd: 1,
+          botRunId: chain.runId,
+          idempotencyParts: ["paper-hold", chain.runId, symbol],
+        });
+      } catch (e) {
+        console.warn("[worker] paper hold dual-write failed", (e as Error).message);
+      }
+    }
     await chain.finish("completed");
     return { symbol, action: "hold", reason: sig.reason };
   }
@@ -221,11 +241,14 @@ async function tickSymbol(
   }
 
   // 5. Pre-trade policy with the intended notional (execution re-checks against fresh broker state)
-  const held = live?.book.positions.find((p) => p.symbol === symbol);
+  const heldLive = live?.book.positions.find((p) => p.symbol === symbol);
+  const paperPos = !live ? (await paperPositions(prisma, ws.id)).find((p) => p.symbol === symbol) : null;
+  const sellQty = live ? (heldLive?.quantity ?? 0) : (paperPos?.qty ?? 0);
+  const paperDeployed = live ? (live.book.deployedCapitalUsd ?? 0) : await paperDeployed(prisma, ws.id);
   const notional =
     sig.action === "buy"
-      ? Math.max(0, Math.min(profile.maxNotionalUsd, budget - (live?.book.deployedCapitalUsd ?? 0)))
-      : (held?.quantity ?? 0) * quoteMid(quote);
+      ? Math.max(0, Math.min(profile.maxNotionalUsd, budget - paperDeployed))
+      : sellQty * quoteMid(quote);
   const ctx = await buildPolicyContext(prisma, {
     ws,
     killSwitch: c.killSwitch,
