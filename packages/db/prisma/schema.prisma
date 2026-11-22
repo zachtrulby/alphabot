@@ -95,6 +95,7 @@ model Workspace {
   shadowOpenLots              ShadowOpenLot[]
   committeeHrProposals        CommitteeHrProposal[]
   committeeTradingDecisions   CommitteeTradingDecision[]
+  boardReports                BoardReport[]
   createdAt                   DateTime           @default(now())
   updatedAt                   DateTime           @updatedAt
 }
@@ -549,6 +550,23 @@ model CommitteeTradingDecision {
 
   @@index([workspaceId, status, createdAt])
   @@index([agentId, status])
+}
+
+/// Manager’s Office → Boardroom report packets.
+model BoardReport {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  title           String
+  body            String    @db.Text
+  /// draft | sent
+  status          String    @default("draft")
+  createdByUserId String?
+  sentAt          DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([workspaceId, status, createdAt])
 }
 
 model OhlcvBar {

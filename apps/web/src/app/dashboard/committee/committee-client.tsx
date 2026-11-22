@@ -4,9 +4,19 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errText } from "@/lib/api-client";
 import { DashboardNav } from "../dashboard-nav";
+import { ViewToggle } from "../components/view-toggle";
 import { EscalationQueue, type QueueItem } from "./components/escalation-queue";
 import { CasePanel, type HrCase, type TradingCase } from "./components/case-panel";
 import { RosterActions, type PerformanceRow } from "./components/roster-actions";
+
+type BoardReportRow = {
+  id: string;
+  title: string;
+  body: string;
+  status: string;
+  sentAt: string | null;
+  createdAt: string;
+};
 
 type CommitteeResponse = {
   presidentUserId: string;
@@ -14,6 +24,7 @@ type CommitteeResponse = {
   metricMode: string;
   hrProposals: HrCase[];
   tradingDecisions: TradingCase[];
+  boardReports?: BoardReportRow[];
   performance: PerformanceRow[];
   pendingHrCount: number;
   openTradingCount: number;
@@ -218,31 +229,39 @@ export function CommitteeClient() {
   if (disabled) {
     return (
       <main className="ag-shell cm-shell">
-        <h1 style={{ marginTop: 0 }}>Steering Committee</h1>
+        <h1 style={{ marginTop: 0 }}>Boardroom</h1>
         <p className="muted">{msg}</p>
         <DashboardNav />
       </main>
     );
   }
 
+  const reports = data?.boardReports ?? [];
+
   return (
     <main className="ag-shell cm-shell">
       <div className="row" style={{ justifyContent: "space-between", marginBottom: "0.65rem" }}>
         <div>
-          <p className="ag-kicker">Alphabot · board room</p>
+          <p className="ag-kicker">Alphabot · boardroom</p>
           <h1 style={{ margin: "0.2rem 0 0", fontSize: "1.75rem", letterSpacing: "-0.02em" }}>
-            Steering Committee
+            Boardroom
           </h1>
           <p className="muted" style={{ margin: "0.35rem 0 0", maxWidth: "40rem" }}>
             President: You · Trading evals are board-owned · HR Hire/Modify/Fire await your clear
           </p>
         </div>
-        <DashboardNav includeHome={false} />
+        <div className="row" style={{ gap: "0.5rem", alignItems: "flex-start", flexWrap: "wrap" }}>
+          <ViewToggle />
+          <DashboardNav includeHome={false} hideFloorBoardroom />
+        </div>
       </div>
 
       <div className="row" style={{ marginBottom: "1rem", gap: "0.5rem", flexWrap: "wrap" }}>
         <Link className="btn btn-ghost" href="/dashboard/floor">
           ← Floor
+        </Link>
+        <Link className="btn btn-ghost" href="/dashboard/floor/office">
+          Manager’s Office
         </Link>
         <button
           className="btn btn-ghost"
@@ -279,6 +298,34 @@ export function CommitteeClient() {
           onDismissTrading={(id) => void dismissTrading(id)}
         />
       </div>
+
+      <section className="card" style={{ marginTop: "1.25rem" }}>
+        <h2 style={{ marginTop: 0, fontSize: "1.1rem" }}>Manager reports inbox</h2>
+        <p className="muted" style={{ margin: "0.25rem 0 0.75rem", fontSize: "0.85rem" }}>
+          Packets sent from the Manager’s Office. Inbox only — does not auto-trigger HR or trading.
+        </p>
+        {reports.length === 0 ? (
+          <p className="muted" style={{ margin: 0 }}>
+            No reports yet. Compose one in the Manager’s Office.
+          </p>
+        ) : (
+          <ul className="cm-board-list">
+            {reports.map((r) => (
+              <li key={r.id} className="cm-board-row">
+                <div>
+                  <strong>{r.title}</strong>
+                  <span className="muted" style={{ marginLeft: "0.5rem", fontSize: "0.8rem" }}>
+                    {r.sentAt ? new Date(r.sentAt).toLocaleString() : ""}
+                  </span>
+                  <p className="muted" style={{ margin: "0.35rem 0 0", whiteSpace: "pre-wrap" }}>
+                    {r.body}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <div style={{ marginTop: "1.25rem" }}>
         <RosterActions
