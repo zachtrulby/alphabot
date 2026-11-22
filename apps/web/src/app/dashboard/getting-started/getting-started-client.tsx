@@ -287,7 +287,7 @@ export function GettingStartedClient() {
                   Campus → Floor → <strong>Hire Basic strategy</strong> for the novice first quant.
                 </li>
                 <li>
-                  Desk → trade tape; mind map → <strong>Run one tick now</strong> for an immediate decision chain.
+                  Desk → trade tape + Why (forensic decision chain when you need it).
                 </li>
                 <li>
                   When Webull sandbox keys are validated, stay on paper or move to shadow before any live mode.
@@ -312,13 +312,6 @@ export function GettingStartedClient() {
                 </>
               ) : (
                 <>
-                  <button
-                    className="btn btn-ghost"
-                    type="button"
-                    onClick={() => void complete("/dashboard/mind-map")}
-                  >
-                    Done · decision chain
-                  </button>
                   <button className="btn" type="button" onClick={() => void complete("/dashboard/floor")}>
                     Done · Hire on Floor
                   </button>

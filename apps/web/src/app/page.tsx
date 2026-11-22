@@ -5,9 +5,9 @@ export default function HomePage() {
     <main style={{ maxWidth: 720, margin: "4rem auto", padding: "0 1.25rem" }}>
       <h1 style={{ fontSize: "2rem", marginBottom: "0.5rem" }}>Alphabot</h1>
       <p className="muted" style={{ marginBottom: "2rem" }}>
-        Observable mind map and gamified agents: create strategy bots, rank them by mode-honest
-        hit-rate and profit, and follow every decision from market to fill — with policy-gated
-        execution in a brokerage account you already own.
+        Ticker House — a live virtual trading floor. Hire quants on the Floor, clear HR in the
+        Boardroom, and follow every decision from market to fill — with policy-gated execution in a
+        brokerage account you already own.
       </p>
       <div className="row">
         <Link className="btn" href="/register">
@@ -18,9 +18,6 @@ export default function HomePage() {
         </Link>
         <Link className="btn btn-ghost" href="/dashboard/campus">
           Campus
-        </Link>
-        <Link className="btn btn-ghost" href="/dashboard/mind-map">
-          Decision chain
         </Link>
       </div>
     </main>
