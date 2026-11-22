@@ -9,11 +9,13 @@ import { getWorkspaceForUser } from "@/lib/workspace";
 import { brokerFor, defaultAdapterFor, encryptionKeyOrThrow, publicConnection } from "@/lib/broker";
 
 const postSchema = z.object({
-  broker: z.enum(["webull", "mock"]),
+  broker: z.enum(["alpaca", "webull", "mock"]),
   environment: brokerEnvironmentSchema,
   label: z.string().min(1).max(80).optional(),
   appKey: z.string().optional(),
   appSecret: z.string().optional(),
+  keyId: z.string().optional(),
+  secretKey: z.string().optional(),
 });
 
 export async function GET() {
@@ -33,7 +35,7 @@ export async function POST(req: Request) {
   const parsed = postSchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   const ws = await getWorkspaceForUser(session.user.id);
-  const { broker, environment, appKey, appSecret } = parsed.data;
+  const { broker, environment, appKey, appSecret, keyId, secretKey } = parsed.data;
 
   if (environment === "live") {
     if (!ws.liveTradingEnabled) {
@@ -48,7 +50,11 @@ export async function POST(req: Request) {
   }
 
   const payload = brokerPayloadSchema.safeParse(
-    broker === "mock" ? { broker, environment: "sandbox" } : { broker, environment, appKey, appSecret },
+    broker === "mock"
+      ? { broker, environment: "sandbox" }
+      : broker === "alpaca"
+        ? { broker, environment, keyId, secretKey }
+        : { broker, environment, appKey, appSecret },
   );
   if (!payload.success) return NextResponse.json({ error: payload.error.flatten() }, { status: 400 });
 
@@ -58,11 +64,13 @@ export async function POST(req: Request) {
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }
+  const labelDefault =
+    broker === "alpaca" ? "Alpaca" : broker === "webull" ? "Webull" : "Mock broker";
   const vc = await prisma.venueConnection.create({
     data: {
       workspaceId: ws.id,
       venueKind: "broker",
-      label: parsed.data.label ?? `${broker === "webull" ? "Webull" : "Mock broker"} (${payload.data.environment})`,
+      label: parsed.data.label ?? `${labelDefault} (${payload.data.environment})`,
       encryptedPayload: encryptSecret(JSON.stringify(payload.data), key),
       adapter: defaultAdapterFor(broker),
       environment: payload.data.environment,
@@ -75,6 +83,43 @@ export async function POST(req: Request) {
 
   try {
     const port = brokerFor(vc);
+    if (broker === "alpaca") {
+      // Prove keys immediately: read cash so onboarding can show account balance.
+      const cash = await port.getCashBalances();
+      const accounts = await port.listAccounts();
+      const detail = `Cash $${cash.settledCashUsd.toFixed(2)}${accounts[0]?.label ? ` · ${accounts[0].label}` : ""}`;
+      const updated = await prisma.venueConnection.update({
+        where: { id: vc.id },
+        data: { status: "pending", statusDetail: detail, lastValidatedAt: new Date() },
+      });
+      // Also stash the same keys as a market-data feed when missing (IEX quotes).
+      if (payload.data.broker === "alpaca") {
+        const existingFeed = await prisma.venueConnection.count({
+          where: { workspaceId: ws.id, venueKind: "market_data", status: { not: "revoked" } },
+        });
+        if (existingFeed === 0) {
+          await prisma.venueConnection.create({
+            data: {
+              workspaceId: ws.id,
+              venueKind: "market_data",
+              label: "Alpaca",
+              encryptedPayload: encryptSecret(
+                JSON.stringify({ vendor: "alpaca", keyId: payload.data.keyId, secretKey: payload.data.secretKey }),
+                key,
+              ),
+              status: "validated",
+              lastValidatedAt: new Date(),
+            },
+          });
+        }
+      }
+      return NextResponse.json({
+        connection: publicConnection(updated),
+        session: { state: "ready" as const, detail },
+        balance: cash,
+        accounts,
+      });
+    }
     const status = port instanceof SidecarBroker ? await port.register() : { state: "ready" as const };
     return NextResponse.json({ connection: publicConnection(vc), session: { state: status.state, detail: status.detail } });
   } catch (e) {

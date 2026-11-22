@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { AlpacaApiKeyForm } from "@/components/onboarding/alpaca-api-key-form";
 import { WebullApiKeyForm } from "@/components/onboarding/webull-api-key-form";
 import { WEBULL_LINKS } from "@/lib/onboarding";
 import { LiveModeConfirmDialog } from "../../components/live-mode-confirm-dialog";
@@ -101,15 +102,15 @@ export function ConnectWebullClient() {
       <div className="row" style={{ justifyContent: "space-between", marginBottom: "1rem" }}>
         <div>
           <p className="ag-kicker">Alphabot · connect</p>
-          <h1 style={{ margin: "0.2rem 0 0" }}>Connect Webull</h1>
+          <h1 style={{ margin: "0.2rem 0 0" }}>Connect broker</h1>
         </div>
         <DashboardNav />
       </div>
       <p className="muted" style={{ marginTop: 0 }}>
-        The bot trades a separate budget inside your Webull cash account with limit orders. Your own holdings are never
-        touched. Start on the sandbox, then switch to a live account once the test order passes. New accounts: use{" "}
-        <Link href="/dashboard/getting-started">Getting Started</Link> for the paper-trading signup path and UI key entry.
-        Live mode always asks <strong>Are you sure?</strong> before enabling.
+        Link <strong>Alpaca</strong> (primary) or <strong>Webull</strong> sandbox keys for later Live. Paper stays the
+        default; connecting never flips Live on. New accounts: use{" "}
+        <Link href="/dashboard/getting-started">Getting Started</Link> — broker step is optional (skip → Campus). Live
+        mode always asks <strong>Are you sure?</strong> (<code>confirm: true</code>) with kill off.
       </p>
       <TradingSafetyBar compact className="connect-safety" />
       {msg ? <p className={msg.bad ? "bad" : "ok"}>{msg.text}</p> : null}
@@ -417,6 +418,7 @@ function MarketDataStep(props: StepProps & { done: boolean }) {
 
 function BrokerStep(props: StepProps & { ws: Workspace | null; done: boolean }) {
   const [sandboxPassed, setSandboxPassed] = useState(false);
+  const [tab, setTab] = useState<"alpaca" | "webull">("alpaca");
 
   useEffect(() => {
     void api<{ connections: Connection[] }>("/api/v1/broker/connections").then((r) => {
@@ -428,37 +430,57 @@ function BrokerStep(props: StepProps & { ws: Workspace | null; done: boolean }) 
 
   const liveAllowed = !!props.ws?.liveTradingEnabled && sandboxPassed;
 
+  const onConnected = async () => {
+    const r = await api<{ connections: Connection[] }>("/api/v1/broker/connections");
+    if (r.ok) {
+      setSandboxPassed(r.body.connections.some((c) => c.environment === "sandbox" && c.tradeTestPassedAt));
+    }
+    await props.onSaved();
+  };
+
   return (
-    <Section n={4} title="Webull connection" done={props.done}>
-      <div className="gs-signup-callout" style={{ marginBottom: "0.85rem" }}>
-        <strong>Paper trading account (sandbox)</strong>
-        <ol className="gs-steps" style={{ marginBottom: 0 }}>
-          <li>
-            Apply for sandbox API access in{" "}
-            <a href={WEBULL_LINKS.developerPortal} target="_blank" rel="noreferrer">
-              Webull OpenAPI Management
-            </a>{" "}
-            (
-            <a href={WEBULL_LINKS.apiApplication} target="_blank" rel="noreferrer">
-              guide
-            </a>
-            ).
-          </li>
-          <li>When keys arrive, paste App Key and App Secret below — stored encrypted per workspace, not in env files.</li>
-          <li>Approve login in the Webull app if prompted, pick a cash account, then Validate + test order.</li>
-        </ol>
+    <Section n={4} title="Broker connection" done={props.done}>
+      <div className="row" style={{ marginBottom: "0.75rem" }}>
+        <button
+          type="button"
+          className={`btn ${tab === "alpaca" ? "" : "btn-ghost"}`}
+          onClick={() => setTab("alpaca")}
+        >
+          Alpaca (primary)
+        </button>
+        <button
+          type="button"
+          className={`btn ${tab === "webull" ? "" : "btn-ghost"}`}
+          onClick={() => setTab("webull")}
+        >
+          Webull
+        </button>
       </div>
-      <WebullApiKeyForm
-        liveAllowed={liveAllowed}
-        say={props.say}
-        onConnected={async () => {
-          const r = await api<{ connections: Connection[] }>("/api/v1/broker/connections");
-          if (r.ok) {
-            setSandboxPassed(r.body.connections.some((c) => c.environment === "sandbox" && c.tradeTestPassedAt));
-          }
-          await props.onSaved();
-        }}
-      />
+      {tab === "alpaca" ? (
+        <AlpacaApiKeyForm liveAllowed={liveAllowed} say={props.say} onConnected={onConnected} />
+      ) : (
+        <>
+          <div className="gs-signup-callout" style={{ marginBottom: "0.85rem" }}>
+            <strong>Webull sandbox</strong>
+            <ol className="gs-steps" style={{ marginBottom: 0 }}>
+              <li>
+                Apply for sandbox API access in{" "}
+                <a href={WEBULL_LINKS.developerPortal} target="_blank" rel="noreferrer">
+                  Webull OpenAPI Management
+                </a>{" "}
+                (
+                <a href={WEBULL_LINKS.apiApplication} target="_blank" rel="noreferrer">
+                  guide
+                </a>
+                ).
+              </li>
+              <li>Paste App Key and App Secret — encrypted per workspace.</li>
+              <li>Approve login if prompted, pick a cash account, then Validate + test order.</li>
+            </ol>
+          </div>
+          <WebullApiKeyForm liveAllowed={liveAllowed} say={props.say} onConnected={onConnected} />
+        </>
+      )}
     </Section>
   );
 }

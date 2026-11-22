@@ -15,9 +15,9 @@ npm run docker:up
 ```
 
 1. Open [http://localhost:3000](http://localhost:3000) → **Register**
-2. Skip or finish Getting Started → land on **Campus**
+2. Getting Started → optional **Alpaca** connect (or Webull / **Skip**) → land on **Campus**
 3. Enter the **Trading Floor** → **Hire Basic strategy**
-4. Stay on **paper** (default ~$100k sim portfolio; no broker keys)
+4. Stay on **paper** (default ~$100k sim portfolio; broker keys optional, Live stays off)
 
 That’s it for first paper trades. Ops detail: [`docs/quick-start-paper-trading.md`](docs/quick-start-paper-trading.md).
 

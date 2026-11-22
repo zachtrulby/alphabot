@@ -1,5 +1,6 @@
 import { brokerPayloadSchema, type BrokerPayload } from "@alphabot/core-domain";
 import { decryptSecret } from "@alphabot/core-domain/crypto";
+import { AlpacaBroker } from "./alpaca-broker.js";
 import type { BrokerPort } from "./broker-port.js";
 import { MockBroker } from "./mock-broker.js";
 import { MockMarketData } from "./market-data/mock-market-data.js";
@@ -24,6 +25,9 @@ export function sidecarEnvFromProcess(env: Record<string, string | undefined> = 
 export function registrationFor(payload: BrokerPayload, sessionToken?: SessionToken | null): SidecarRegistration {
   if (payload.broker === "mock") {
     return { broker: "mock", environment: "sandbox", mockSettledCashUsd: payload.settledCashUsd, accountId: payload.accountId };
+  }
+  if (payload.broker === "alpaca") {
+    throw new Error("Alpaca runs in-process; it is not registered with the sidecar");
   }
   return {
     broker: "webull",
@@ -51,7 +55,12 @@ export function decodeBrokerConnection(row: BrokerConnectionRow, encryptionKey: 
     ? (JSON.parse(decryptSecret(row.encryptedSessionToken, encryptionKey)) as SessionToken)
     : null;
   const payload = brokerPayloadSchema.parse(JSON.parse(payloadJson));
-  const adapter = row.adapter === "default" ? (payload.broker === "mock" ? "inprocess" : "sidecar") : row.adapter;
+  const adapter =
+    row.adapter === "default"
+      ? payload.broker === "mock" || payload.broker === "alpaca"
+        ? "inprocess"
+        : "sidecar"
+      : row.adapter;
   return { payload, input: { connectionId: row.id, adapter, payloadJson, sessionToken } };
 }
 
@@ -67,6 +76,13 @@ const inprocessMocks = new Map<string, MockBroker>();
  */
 export function createBroker(input: BrokerConnectionInput, sidecar: SidecarEnv | null): BrokerPort {
   const payload = brokerPayloadSchema.parse(JSON.parse(input.payloadJson));
+  if (payload.broker === "alpaca") {
+    return new AlpacaBroker({
+      keyId: payload.keyId,
+      secretKey: payload.secretKey,
+      environment: payload.environment,
+    });
+  }
   if (input.adapter === "inprocess") {
     if (payload.broker !== "mock") throw new Error("Only the mock broker can run in-process");
     let m = inprocessMocks.get(input.connectionId);
