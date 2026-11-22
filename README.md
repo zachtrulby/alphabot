@@ -184,7 +184,7 @@ Don’t skip stages — each unlocks a stronger kind of order.
 
 | Stage | Goal |
 |---|---|
-| **1. Paper** | Agents + mind map ([paper quick start](docs/quick-start-paper-trading.md)) |
+| **1. Paper** | Campus → Floor Hire + desk tape ([paper quick start](docs/quick-start-paper-trading.md)) |
 | **2. Mock Connect** | Questionnaire, budget, mock feed/broker, validate + test order, activate an agent |
 | **3. Webull sandbox** | Real sandbox keys + real IEX feed; stay on paper or move to **shadow** for ≥1 session |
 | **4. Shadow (multi-session)** | Full pipeline on your account data; no orders. Novices also wait 7 days after sandbox test |
