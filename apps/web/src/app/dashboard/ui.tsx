@@ -16,6 +16,7 @@ type Workspace = {
 };
 
 const SURFACE_BLURBS: Record<(typeof DASHBOARD_PRIMARY_NAV)[number]["href"], string> = {
+  "/dashboard/campus": "Ticker House campus — click a wing to enter.",
   "/dashboard/floor": "Live trading floor — Hire, Modify, Fire quants.",
   "/dashboard/committee": "Boardroom — you are Board President on HR.",
   "/dashboard/legacies": "Wall of Legacies — retired quants (recoverable).",
@@ -104,8 +105,8 @@ export function DashboardClient() {
             Dashboard
           </h1>
           <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.9rem", maxWidth: "36rem" }}>
-            Floor, Boardroom, and Legacies — Connect for broker onboarding. Mind-map lives under each
-            desk as the forensic “why” chain.
+            Campus HQ, Floor, Boardroom, and Legacies — Connect for broker onboarding. Mind-map lives
+            under each desk as the forensic “why” chain.
           </p>
         </div>
         <div className="row" style={{ gap: "0.5rem", alignItems: "flex-start" }}>

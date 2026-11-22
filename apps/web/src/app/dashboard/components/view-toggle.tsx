@@ -7,9 +7,7 @@ import { usePathname } from "next/navigation";
 export function ViewToggle() {
   const pathname = usePathname() ?? "";
   const onFloor =
-    pathname === "/dashboard" ||
-    pathname === "/dashboard/floor" ||
-    pathname.startsWith("/dashboard/floor/");
+    pathname === "/dashboard/floor" || pathname.startsWith("/dashboard/floor/");
   const onBoardroom =
     pathname === "/dashboard/committee" || pathname.startsWith("/dashboard/committee/");
 

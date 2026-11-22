@@ -149,6 +149,9 @@ export function OfficeClient() {
       </div>
 
       <div className="row" style={{ marginBottom: "0.85rem", gap: "0.5rem", flexWrap: "wrap" }}>
+        <Link className="btn btn-ghost" href="/dashboard/campus">
+          ← Campus
+        </Link>
         <Link className="btn btn-ghost" href="/dashboard/floor">
           ← Floor
         </Link>

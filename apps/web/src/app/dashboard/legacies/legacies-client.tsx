@@ -73,6 +73,9 @@ export function LegaciesClient() {
       </div>
 
       <div className="row" style={{ marginBottom: "1rem" }}>
+        <Link className="btn btn-ghost" href="/dashboard/campus">
+          ← Campus
+        </Link>
         <Link className="btn btn-ghost" href="/dashboard/floor">
           ← Floor
         </Link>
