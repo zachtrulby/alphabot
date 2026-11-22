@@ -16,7 +16,10 @@ const patchSchema = z.object({
   resetBudgetPeriod: z.boolean().optional(),
   lossLimitUsd: z.number().positive().optional(),
   fractionalEnabled: z.boolean().optional(),
-  /** Required for choices the bot flags (loss limit above the profile ceiling, turning fractional on). */
+  /**
+   * Required for choices the bot flags (loss limit above the profile ceiling, turning fractional on,
+   * or switching into live_limited / live_full).
+   */
   confirm: z.boolean().optional(),
 });
 
@@ -101,6 +104,18 @@ export async function PATCH(req: Request) {
       if (!readiness.ready) {
         return NextResponse.json({ error: "Not ready for live trading", liveReadiness: readiness }, { status: 409 });
       }
+      if (!b.confirm) {
+        return NextResponse.json(
+          {
+            error:
+              "Live trading places real orders in your brokerage. Confirm that you intend to run quant bots with real money.",
+            requiresConfirmation: true,
+            fromMode: ws.botMode,
+            toMode: b.botMode,
+          },
+          { status: 409 },
+        );
+      }
     } else if (b.botMode === "live_shadow") {
       const broker = await prisma.venueConnection.count({ where: { workspaceId: ws.id, venueKind: "broker", status: "validated" } });
       if (!broker) return NextResponse.json({ error: "Shadow mode needs a validated broker connection." }, { status: 409 });
@@ -112,9 +127,19 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "No updatable fields" }, { status: 400 });
   }
   const updated = await prisma.workspace.update({ where: { id: ws.id }, data });
+  const meta = JSON.parse(JSON.stringify({ ...data, confirm: b.confirm ?? false }));
   await prisma.auditEvent.create({
-    data: { userId: session.user.id, action: "workspace_updated", metaJson: JSON.parse(JSON.stringify({ ...data, confirm: b.confirm ?? false })) },
+    data: { userId: session.user.id, action: "workspace_updated", metaJson: meta },
   });
+  if (data.botMode && isLiveMode(data.botMode as BotMode)) {
+    await prisma.auditEvent.create({
+      data: {
+        userId: session.user.id,
+        action: "live_mode_enabled",
+        metaJson: { fromMode: ws.botMode, toMode: data.botMode, confirm: true },
+      },
+    });
+  }
   return NextResponse.json({
     ok: true,
     botMode: updated.botMode,

@@ -11,6 +11,7 @@ import {
   WEBULL_LINKS,
   type GettingStartedStepId,
 } from "@/lib/onboarding";
+import { TradingSafetyBar } from "../components/trading-safety-bar";
 
 type WorkspaceSnap = {
   botMode: string;
@@ -69,8 +70,14 @@ export function GettingStartedClient() {
     say(r.ok ? "Mock feed connected — ready for paper ticks." : errText(r.body.error), !r.ok);
   }
 
+  /** Paper only — never flips liveTradingEnabled or live bot modes. */
   async function startPaperBot() {
     setBotBusy(true);
+    if (ws?.killSwitch) {
+      setBotBusy(false);
+      say("Turn off the kill switch first (status bar above).", true);
+      return;
+    }
     const mode = await api("/api/v1/workspace", { method: "PATCH", json: { botMode: "paper" } });
     if (!mode.ok) {
       setBotBusy(false);
@@ -79,7 +86,12 @@ export function GettingStartedClient() {
     }
     const bot = await api("/api/v1/bot", { method: "POST", json: { action: "start" } });
     setBotBusy(false);
-    say(bot.ok ? "Paper bot started. Open the mind map to follow fills." : errText(bot.body.error), !bot.ok);
+    if (!bot.ok) {
+      say(errText(bot.body.error), true);
+      return;
+    }
+    say("Paper bot started. Next: Campus → Floor → Hire Basic → open the desk.");
+    await refresh();
   }
 
   function go(delta: number) {
@@ -103,16 +115,24 @@ export function GettingStartedClient() {
             <p className="gs-kicker">
               <span className="mm-live-dot" aria-hidden /> Getting Started
             </p>
-            <h1 style={{ margin: "0.35rem 0 0.25rem" }}>Wire a paper path to real fills</h1>
+            <h1 style={{ margin: "0.35rem 0 0.25rem" }}>Paper first — then the Floor</h1>
             <p className="muted" style={{ margin: 0, maxWidth: 560 }}>
-              Algorithmic workspace setup: paper portfolio today, Webull sandbox keys in the UI when
-              you are ready, then follow every decision on the strategy mind map.
+              One golden path: stay on <strong>Paper</strong>, keep kill <strong>off</strong>, start the bot, open{" "}
+              <strong>Campus → Floor</strong>, hire <strong>Basic strategy</strong>, then watch the desk. Live trading
+              stays locked until you confirm intent later in Connect.
             </p>
           </div>
-          <Link className="btn btn-ghost" href="/dashboard/campus">
-            Skip to Campus
-          </Link>
+          <button
+            className="btn btn-ghost"
+            type="button"
+            onClick={() => void complete("/dashboard/campus")}
+            title="Marks Getting Started complete"
+          >
+            I know what I’m doing
+          </button>
         </div>
+
+        <TradingSafetyBar className="gs-safety" />
 
         <div className="mm-pipeline" style={{ marginTop: "1.25rem" }} role="navigation" aria-label="Onboarding stages">
           {GETTING_STARTED_STEPS.map((s, i) => (
@@ -156,8 +176,15 @@ export function GettingStartedClient() {
           </div>
           <p className="muted" style={{ fontSize: "0.8rem", marginBottom: 0 }}>
             Mode: <strong>{ws?.botMode ?? "…"}</strong>
+            {ws?.killSwitch ? " · kill ON" : " · kill off"}
             {ws?.gettingStartedCompleted ? " · walkthrough previously completed" : ""}
           </p>
+          <ol className="muted" style={{ fontSize: "0.8rem", paddingLeft: "1.1rem", marginBottom: 0 }}>
+            <li>Paper mode</li>
+            <li>Kill off</li>
+            <li>Start bot / Hire on Floor</li>
+            <li>Campus map for rooms</li>
+          </ol>
         </aside>
 
         <section className="card gs-panel mm-card-enter" key={step.id}>
@@ -167,21 +194,24 @@ export function GettingStartedClient() {
             <>
               <p>
                 Registration created a workspace already in <strong>paper</strong> mode with a{" "}
-                <span className="mm-amount">$100,000</span> simulated portfolio and the Balanced crypto
-                preset. No broker keys are required for that loop.
+                <span className="mm-amount">$100,000</span> simulated portfolio. Live beta stays{" "}
+                <strong>off</strong> — this walkthrough never enables real-money trading.
               </p>
               <ul className="muted" style={{ paddingLeft: "1.1rem" }}>
+                <li>
+                  <strong>Kill switch</strong> — when ON, bots stop and new orders are blocked. Use the status bar to
+                  turn it off before paper trading.
+                </li>
                 <li>
                   <strong>Alphabot paper</strong> — fills against quotes in a local portfolio (default after register).
                 </li>
                 <li>
-                  <strong>Webull sandbox</strong> — broker paper-trading API. You apply for keys, paste them here,
-                  then validate with a place-and-cancel test order.
+                  <strong>Webull sandbox</strong> — optional broker paper API later; not required for your first tick.
                 </li>
               </ul>
               <p className="muted" style={{ fontSize: "0.9rem" }}>
-                This walkthrough covers the full sandbox signup path and saving App Key / App Secret in the UI.
-                You can stay on Alphabot paper forever if you prefer.
+                You can stay on Alphabot paper forever. Live mode requires Connect readiness plus an explicit “Are you
+                sure?” confirmation.
               </p>
             </>
           ) : null}
@@ -189,8 +219,8 @@ export function GettingStartedClient() {
           {step.id === "paper_account" ? (
             <>
               <p>
-                Sign up for Webull’s <strong>sandbox (paper trading) API</strong> so Alphabot can place supervised
-                test orders against a cash paper account. Review usually takes about 1–2 business days.
+                Optional: sign up for Webull’s <strong>sandbox (paper trading) API</strong> so Alphabot can place
+                supervised test orders. Skip this stage if you want Alphabot paper only today.
               </p>
               <ol className="gs-steps">
                 <li>
@@ -215,17 +245,10 @@ export function GettingStartedClient() {
                   When approved, create an App and copy the <strong>App Key</strong> and{" "}
                   <strong>App Secret</strong>. Keep the secret — it is shown once.
                 </li>
-                <li>
-                  Optional 2FA: after connecting in Alphabot you approve the login once in the Webull app (
-                  <a href={WEBULL_LINKS.authOverview} target="_blank" rel="noreferrer">
-                    auth overview
-                  </a>
-                  ).
-                </li>
               </ol>
               <p className="muted" style={{ fontSize: "0.9rem" }}>
-                Sandbox host is <code>api.sandbox.webull.com</code>. Live keys stay locked until a sandbox test
-                order passes and an operator enables live beta.
+                Live keys stay locked until a sandbox test order passes and an operator enables live beta — then you
+                still must confirm intent in Connect.
               </p>
             </>
           ) : null}
@@ -234,8 +257,8 @@ export function GettingStartedClient() {
             <>
               <WebullApiKeyForm sandboxOnly say={say} onConnected={refresh} />
               <p className="muted" style={{ fontSize: "0.85rem", marginBottom: 0 }}>
-                Waiting on keys? Use <strong>Mock broker</strong> above to exercise validate + test order without
-                Webull, or continue and return later from Connect Webull.
+                Waiting on keys? Use <strong>Mock broker</strong> above, or continue and return later from Connect
+                Webull. This step never flips you to live mode.
               </p>
             </>
           ) : null}
@@ -243,8 +266,8 @@ export function GettingStartedClient() {
           {step.id === "quotes" ? (
             <>
               <p>
-                Limit prices come from a free real-time feed (Alpaca, Tiingo, Finnhub), not a paid Webull quote plan.
-                For an immediate paper path, connect the mock feed now; swap in a real vendor when keys arrive.
+                For an immediate paper path, connect the mock feed now; swap in a real vendor (Alpaca, Tiingo, Finnhub)
+                when keys arrive.
               </p>
               <div className="row">
                 <button className="btn" type="button" disabled={feedBusy} onClick={() => void connectMockFeed()}>
@@ -254,44 +277,30 @@ export function GettingStartedClient() {
                   Open Connect Webull for vendor keys →
                 </Link>
               </div>
-              <p className="muted" style={{ fontSize: "0.85rem" }}>
-                The Connect Webull wizard also holds risk questionnaire, budget, and equity presets when you are
-                ready for the full live checklist.
-              </p>
             </>
           ) : null}
 
           {step.id === "decision_chain" ? (
             <>
               <p>
-                Start the paper bot, then open <strong>Campus</strong> and enter the{" "}
-                <strong>Trading Floor</strong>. Hire a <strong>Basic strategy</strong> quant if you need one, open
-                its live desk for the tape, and use the decision chain when you want Market → Signal → Fill detail.
+                Finish on paper: turn <strong>kill off</strong> if needed, start the paper bot (or hire first), then
+                enter <strong>Campus → Trading Floor</strong> and hire <strong>Basic strategy</strong>.
               </p>
               <div className="row">
                 <button className="btn" type="button" disabled={botBusy} onClick={() => void startPaperBot()}>
                   Start paper bot
                 </button>
+                <Link className="btn btn-ghost" href="/dashboard/floor">
+                  Floor · Hire Basic →
+                </Link>
                 <Link className="btn btn-ghost" href="/dashboard/campus">
                   Campus →
                 </Link>
-                <Link className="btn btn-ghost" href="/dashboard/floor">
-                  Trading Floor →
-                </Link>
-                <Link className="btn btn-ghost" href="/dashboard/connect/webull">
-                  Connect Webull →
-                </Link>
               </div>
               <ul className="muted" style={{ paddingLeft: "1.1rem" }}>
-                <li>
-                  Campus → Floor → <strong>Hire Basic strategy</strong> for the novice first quant.
-                </li>
-                <li>
-                  Desk → trade tape + Why (forensic decision chain when you need it).
-                </li>
-                <li>
-                  When Webull sandbox keys are validated, stay on paper or move to shadow before any live mode.
-                </li>
+                <li>If start fails with kill switch — use <strong>Turn kill off to trade</strong> above.</li>
+                <li>Empty floor → Hire Basic strategy → Start trading on the quant card.</li>
+                <li>Live mode is never enabled from Getting Started.</li>
               </ul>
             </>
           ) : null}
@@ -304,7 +313,7 @@ export function GettingStartedClient() {
               {stepIndex < GETTING_STARTED_STEPS.length - 1 ? (
                 <>
                   <button className="btn btn-ghost" type="button" onClick={() => void complete()}>
-                    Finish later
+                    I know what I’m doing
                   </button>
                   <button className="btn" type="button" onClick={() => go(1)}>
                     Continue

@@ -37,8 +37,8 @@ export default function RegisterPage() {
     <main style={{ maxWidth: 420, margin: "4rem auto", padding: "0 1.25rem" }}>
       <h1>Create account</h1>
       <p className="muted" style={{ marginTop: 0 }}>
-        After register you land in a Getting Started walkthrough: paper workspace, Webull sandbox signup, and API keys
-        in the UI.
+        After register you land in Getting Started (paper-first): kill off → start bot → Campus → Floor → Hire Basic. Live
+        trading stays off until you confirm later. Webull sandbox keys are optional.
       </p>
       <form onSubmit={onSubmit} className="card" style={{ display: "grid", gap: "0.75rem" }}>
         <label>

@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { WebullApiKeyForm } from "@/components/onboarding/webull-api-key-form";
 import { WEBULL_LINKS } from "@/lib/onboarding";
+import { LiveModeConfirmDialog } from "../../components/live-mode-confirm-dialog";
+import { TradingSafetyBar } from "../../components/trading-safety-bar";
 import { DashboardNav } from "../../dashboard-nav";
 
 type Readiness = { ready: boolean; items: { code: string; ok: boolean; label: string; detail?: string }[] };
@@ -107,7 +109,9 @@ export function ConnectWebullClient() {
         The bot trades a separate budget inside your Webull cash account with limit orders. Your own holdings are never
         touched. Start on the sandbox, then switch to a live account once the test order passes. New accounts: use{" "}
         <Link href="/dashboard/getting-started">Getting Started</Link> for the paper-trading signup path and UI key entry.
+        Live mode always asks <strong>Are you sure?</strong> before enabling.
       </p>
+      <TradingSafetyBar compact className="connect-safety" />
       {msg ? <p className={msg.bad ? "bad" : "ok"}>{msg.text}</p> : null}
 
       <RiskStep
@@ -508,27 +512,79 @@ function StrategyStep(props: StepProps) {
 
 function ReadinessStep(props: StepProps & { ws: Workspace | null }) {
   const { ws } = props;
-  async function mode(botMode: string) {
-    const r = await api("/api/v1/workspace", { method: "PATCH", json: { botMode } });
+  const [livePending, setLivePending] = useState<"live_limited" | "live_full" | null>(null);
+  const [liveBusy, setLiveBusy] = useState(false);
+  const [killBusy, setKillBusy] = useState(false);
+
+  async function mode(botMode: string, confirm = false) {
+    const r = await api("/api/v1/workspace", { method: "PATCH", json: { botMode, confirm } });
+    if (r.status === 409 && r.body.requiresConfirmation && (botMode === "live_limited" || botMode === "live_full")) {
+      setLivePending(botMode);
+      return;
+    }
     props.say(r.ok ? `Mode: ${botMode}` : errText(r.body.error), !r.ok);
     await props.onSaved();
   }
+
+  async function confirmLive() {
+    if (!livePending) return;
+    setLiveBusy(true);
+    const target = livePending;
+    const r = await api("/api/v1/workspace", {
+      method: "PATCH",
+      json: { botMode: target, confirm: true },
+    });
+    setLiveBusy(false);
+    setLivePending(null);
+    props.say(r.ok ? `Mode: ${target}` : errText(r.body.error), !r.ok);
+    await props.onSaved();
+  }
+
   async function bot(action: "start" | "stop") {
     const r = await api("/api/v1/bot", { method: "POST", json: { action } });
     props.say(r.ok ? `Bot ${action === "start" ? "started" : "stopped"}.` : errText(r.body.error), !r.ok);
   }
+
+  async function setKill(enabled: boolean) {
+    setKillBusy(true);
+    const r = await api("/api/v1/kill-switch", { method: "POST", json: { enabled } });
+    setKillBusy(false);
+    props.say(
+      r.ok ? (enabled ? "Kill switch on." : "Kill switch off.") : errText(r.body.error),
+      !r.ok,
+    );
+    await props.onSaved();
+  }
+
   return (
     <Section n={6} title="Go live" done={ws?.liveReadiness.ready ?? false}>
       <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
         {ws?.liveReadiness.items.map((i) => (
-          <li key={i.code} className={i.ok ? "ok" : "muted"}>
+          <li key={i.code} className={i.ok ? "ok" : "muted"} style={{ marginBottom: "0.35rem" }}>
             {i.ok ? "✓" : "○"} {i.label}
             {i.detail ? ` (${i.detail})` : ""}
+            {i.code === "KILL_SWITCH_OFF" && !i.ok ? (
+              <>
+                {" "}
+                <button className="btn" type="button" disabled={killBusy} onClick={() => void setKill(false)}>
+                  Turn kill off
+                </button>
+              </>
+            ) : null}
+            {i.code === "KILL_SWITCH_OFF" && i.ok ? (
+              <>
+                {" "}
+                <button className="btn btn-ghost" type="button" disabled={killBusy} onClick={() => void setKill(true)}>
+                  Kill on
+                </button>
+              </>
+            ) : null}
           </li>
         ))}
       </ul>
       <p className="muted">
         Current mode: <strong>{ws?.botMode}</strong>. Shadow runs the full pipeline on real data without sending orders.
+        <strong> Live (limited)</strong> requires an explicit confirmation — Getting Started never enables it.
       </p>
       <div className="row">
         <button className="btn btn-ghost" type="button" onClick={() => void mode("paper")}>
@@ -537,8 +593,13 @@ function ReadinessStep(props: StepProps & { ws: Workspace | null }) {
         <button className="btn btn-ghost" type="button" onClick={() => void mode("live_shadow")}>
           Shadow
         </button>
-        <button className="btn" type="button" disabled={!ws?.liveReadiness.ready} onClick={() => void mode("live_limited")}>
-          Live (limited)
+        <button
+          className="btn"
+          type="button"
+          disabled={!ws?.liveReadiness.ready}
+          onClick={() => void mode("live_limited")}
+        >
+          Live (limited)…
         </button>
         <button className="btn btn-ghost" type="button" onClick={() => void bot("start")}>
           Start bot
@@ -547,6 +608,15 @@ function ReadinessStep(props: StepProps & { ws: Workspace | null }) {
           Stop bot
         </button>
       </div>
+      <LiveModeConfirmDialog
+        open={livePending != null}
+        toMode={livePending ?? "live_limited"}
+        budgetUsd={ws?.tradingBudgetUsd ?? null}
+        lossLimitUsd={ws?.lossLimitUsd ?? null}
+        busy={liveBusy}
+        onCancel={() => setLivePending(null)}
+        onConfirm={() => void confirmLive()}
+      />
     </Section>
   );
 }
