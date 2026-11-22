@@ -184,6 +184,32 @@ export function blankStrategyConfig(name = "Custom agent"): StrategyProfile {
   };
 }
 
+/** UX §4.2 — suggested name `{Preset} · {symbol focus}`. */
+export function suggestAgentName(presetLabel: string, symbols: string[]): string {
+  const focus = symbols.slice(0, 2).join(" · ");
+  const base = presetLabel.trim() || "Custom agent";
+  return focus ? `${base} · ${focus}` : base;
+}
+
+/**
+ * Soft universe vs budget hint (PRICE_ABOVE_BUDGET idea).
+ * No live quotes in the sheet — warn when notional/budget likely can't cover the book.
+ */
+export function universeBudgetHint(opts: {
+  symbolCount: number;
+  maxNotionalUsd: number;
+  tradingBudgetUsd: number | null | undefined;
+}): string | null {
+  const { symbolCount, maxNotionalUsd, tradingBudgetUsd } = opts;
+  if (tradingBudgetUsd != null && maxNotionalUsd > tradingBudgetUsd) {
+    return `Max notional ($${maxNotionalUsd}) exceeds workspace budget ($${tradingBudgetUsd}). Sizing may skip symbols (PRICE_ABOVE_BUDGET).`;
+  }
+  if (symbolCount >= 4 && maxNotionalUsd > 0 && maxNotionalUsd / symbolCount < 25) {
+    return `Tight notional across ${symbolCount} symbols — whole-share sizing may skip names that don't fit (PRICE_ABOVE_BUDGET).`;
+  }
+  return null;
+}
+
 export function parseVersionConfig(raw: unknown): StrategyProfile | null {
   if (!raw || typeof raw !== "object") return null;
   const c = raw as StrategyProfile;

@@ -672,7 +672,7 @@ button {
   justify-content: flex-end;
 }
 .ag-sheet {
-  width: min(420px, 100%);
+  width: min(460px, 100%);
   height: 100%;
   overflow: auto;
   background: var(--panel);
@@ -696,6 +696,66 @@ button {
 .ag-tf-on {
   border-color: var(--accent) !important;
   background: color-mix(in srgb, var(--accent) 14%, transparent) !important;
+}
+.ag-section-label {
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 0.35rem;
+}
+.ag-start-from {
+  margin-bottom: 1rem;
+}
+.ag-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.4rem;
+}
+.ag-preset-chip {
+  padding: 0.3rem 0.55rem !important;
+  font-size: 0.8rem !important;
+}
+.ag-budget-hint {
+  margin: 0.45rem 0 0;
+  font-size: 0.78rem;
+  color: #f59e0b;
+  line-height: 1.35;
+}
+.ag-advanced {
+  margin: 0.75rem 0;
+}
+.ag-advanced > summary,
+.ag-json-block > summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.ag-json-block {
+  margin-top: 0.75rem;
+}
+.ag-json-area {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  min-height: 180px;
+  resize: vertical;
+}
+.ag-json-err {
+  margin: 0.35rem 0;
+  font-size: 0.8rem;
+}
+.ag-activate-row {
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  font-size: 0.9rem;
+}
+.ag-empty-ctas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 .ar-honesty {

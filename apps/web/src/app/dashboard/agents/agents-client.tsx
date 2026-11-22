@@ -2,35 +2,65 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { StrategyProfile } from "@alphabot/core-domain";
+import { equityPresets, strategyPresets } from "@alphabot/core-domain";
 import { api, errText } from "@/lib/api-client";
 import {
+  blankStrategyConfig,
   deriveTrophies,
   formatHitRate,
   formatUsd,
   metricModeLabel,
   parseVersionConfig,
   snapshotForMode,
+  suggestAgentName,
   type AgentSummary,
   type ArenaRow,
   type MetricMode,
   workspaceLane,
 } from "@/lib/gamified-agents";
 import { DashboardNav } from "../dashboard-nav";
-import { AgentEditorSheet } from "../gamified/agent-editor-sheet";
+import {
+  AgentEditorSheet,
+  type AgentEditorCreateSeed,
+} from "../gamified/agent-editor-sheet";
 import { ModeTrophyRow } from "../gamified/mode-trophy-row";
 
 type AgentsResponse = { agents: AgentSummary[] };
+
+const EMPTY_PRESETS: {
+  key: string;
+  label: string;
+  config: StrategyProfile;
+}[] = [
+  {
+    key: "eq-conservative",
+    label: equityPresets.conservative.name,
+    config: equityPresets.conservative,
+  },
+  {
+    key: "eq-balanced",
+    label: equityPresets.balanced.name,
+    config: equityPresets.balanced,
+  },
+  {
+    key: "cr-balanced",
+    label: `Crypto · ${strategyPresets.balanced.name}`,
+    config: strategyPresets.balanced,
+  },
+];
 
 export function AgentsClient() {
   const router = useRouter();
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [botMode, setBotMode] = useState("paper");
+  const [tradingBudgetUsd, setTradingBudgetUsd] = useState<number | null>(null);
   const [boards, setBoards] = useState<Partial<Record<MetricMode, ArenaRow[]>>>({});
   const [msg, setMsg] = useState<string | null>(null);
   const [disabled, setDisabled] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [createSeed, setCreateSeed] = useState<AgentEditorCreateSeed | null>(null);
   const [editTarget, setEditTarget] = useState<{
     id: string;
     displayName: string;
@@ -42,9 +72,14 @@ export function AgentsClient() {
   const lane = workspaceLane(botMode);
 
   const refresh = useCallback(async () => {
-    const w = await api<{ botMode: string }>("/api/v1/workspace");
+    const w = await api<{ botMode: string; tradingBudgetUsd: number | null }>("/api/v1/workspace");
     const mode = w.ok ? workspaceLane(w.body.botMode) : "paper";
-    if (w.ok) setBotMode(w.body.botMode ?? "paper");
+    if (w.ok) {
+      setBotMode(w.body.botMode ?? "paper");
+      setTradingBudgetUsd(
+        typeof w.body.tradingBudgetUsd === "number" ? w.body.tradingBudgetUsd : null,
+      );
+    }
 
     const [a, lb] = await Promise.all([
       api<AgentsResponse>("/api/v1/agents"),
@@ -74,6 +109,14 @@ export function AgentsClient() {
 
   const empty = agents.length === 0;
 
+  const activeAgent = useMemo(() => {
+    const a = agents.find((x) => x.isActive);
+    if (!a) return null;
+    const config = parseVersionConfig(a.activeVersion?.config);
+    if (!config) return null;
+    return { id: a.id, displayName: a.displayName, config };
+  }, [agents]);
+
   async function activate(agent: AgentSummary) {
     const versionId = agent.activeVersion?.id;
     if (!versionId) {
@@ -91,17 +134,40 @@ export function AgentsClient() {
 
   async function clone(id: string) {
     setMsg(null);
-    const r = await api<{ id: string }>(`/api/v1/agents/${id}/clone`, {
+    const r = await api<{ id: string; displayName?: string }>(`/api/v1/agents/${id}/clone`, {
       method: "POST",
       json: {},
     });
-    setMsg(r.ok ? "Duplicated as inactive copy" : errText(r.body.error));
+    setMsg(
+      r.ok
+        ? `Duplicated as inactive copy${r.body.displayName ? ` (${r.body.displayName})` : ""}`
+        : errText(r.body.error),
+    );
     void refresh();
   }
 
-  function openCreate() {
+  function openCreate(seed?: AgentEditorCreateSeed | null) {
     setEditTarget(null);
+    setCreateSeed(seed ?? null);
     setSheetOpen(true);
+  }
+
+  function openBlank() {
+    openCreate({
+      config: blankStrategyConfig(),
+      displayName: "",
+      origin: "custom",
+      presetKey: "blank",
+    });
+  }
+
+  function openPreset(p: (typeof EMPTY_PRESETS)[number]) {
+    openCreate({
+      config: { ...p.config },
+      displayName: suggestAgentName(p.label, p.config.symbols),
+      origin: "preset",
+      presetKey: p.key,
+    });
   }
 
   function openEdit(agent: AgentSummary) {
@@ -117,6 +183,7 @@ export function AgentsClient() {
         maxDailyOrders: 40,
         maxDrawdownPct: 15,
       } as StrategyProfile);
+    setCreateSeed(null);
     setEditTarget({
       id: agent.id,
       displayName: agent.displayName,
@@ -153,12 +220,12 @@ export function AgentsClient() {
       </div>
 
       <p className="muted" style={{ marginTop: 0, maxWidth: "40rem" }}>
-        Create and tune strategy bots. Stats show your current workspace lane (
-        {metricModeLabel(lane)}). Rankings never mix modes.
+        Create and tune strategy bots in under a minute — presets, dials, no JSON on the default path.
+        Stats show your current workspace lane ({metricModeLabel(lane)}). Rankings never mix modes.
       </p>
 
       <div className="row" style={{ marginBottom: "1rem" }}>
-        <button className="btn" type="button" onClick={() => openCreate()}>
+        <button className="btn" type="button" onClick={() => openCreate(null)}>
           New agent
         </button>
       </div>
@@ -168,12 +235,14 @@ export function AgentsClient() {
       {empty ? (
         <section className="card ag-empty">
           <h2 style={{ marginTop: 0 }}>Start your collection</h2>
-          <p className="muted">Pick a preset or start blank — under a minute to first agent.</p>
-          <div className="row">
-            <button className="btn" type="button" onClick={() => openCreate()}>
-              Equities / Crypto presets
-            </button>
-            <button className="btn btn-ghost" type="button" onClick={() => openCreate()}>
+          <p className="muted">Three presets or a blank agent — under a minute to first save.</p>
+          <div className="ag-empty-ctas">
+            {EMPTY_PRESETS.map((p) => (
+              <button key={p.key} className="btn" type="button" onClick={() => openPreset(p)}>
+                {p.label}
+              </button>
+            ))}
+            <button className="btn btn-ghost" type="button" onClick={() => openBlank()}>
               Blank agent
             </button>
           </div>
@@ -191,6 +260,7 @@ export function AgentsClient() {
                       <Link href={`/dashboard/agents/${agent.id}`}>{agent.displayName}</Link>
                     </h2>
                     {agent.isActive ? <span className="ag-pill ag-pill--ok">Active</span> : null}
+                    <span className="ag-pill">{metricModeLabel(lane)}</span>
                     {agent.activeVersion ? (
                       <span className="muted" style={{ fontSize: "0.75rem", marginLeft: 6 }}>
                         v{agent.activeVersion.version}
@@ -238,10 +308,20 @@ export function AgentsClient() {
       <AgentEditorSheet
         open={sheetOpen}
         initial={editTarget}
-        onClose={() => setSheetOpen(false)}
+        createSeed={editTarget ? null : createSeed}
+        activeAgent={activeAgent}
+        tradingBudgetUsd={tradingBudgetUsd}
+        onClose={() => {
+          setSheetOpen(false);
+          setCreateSeed(null);
+        }}
         onSaved={(opts) => {
           void refresh();
-          if (opts?.watch) router.push(opts.id ? `/dashboard/mind-map?agentId=${opts.id}` : "/dashboard/mind-map");
+          if (opts?.watch) {
+            router.push(
+              opts.id ? `/dashboard/mind-map?agentId=${opts.id}` : "/dashboard/mind-map",
+            );
+          }
         }}
       />
     </main>
