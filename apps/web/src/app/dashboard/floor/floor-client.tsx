@@ -18,6 +18,7 @@ import {
 import { DashboardNav } from "../dashboard-nav";
 import { ViewToggle } from "../components/view-toggle";
 import { Coachmark } from "../components/coachmark";
+import { TradingSafetyBar } from "../components/trading-safety-bar";
 import { COACH_KEYS } from "@/lib/coachmarks";
 import {
   AgentEditorSheet,
@@ -247,6 +248,8 @@ export function FloorClient() {
           <DashboardNav includeHome={false} hideFloorBoardroom />
         </div>
       </div>
+
+      <TradingSafetyBar compact className="floor-safety" />
 
       <div className="row" style={{ marginBottom: "1rem", gap: "0.5rem", flexWrap: "wrap" }}>
         <button className="btn" type="button" onClick={() => openHire(BASIC_STRATEGY_SEED)}>

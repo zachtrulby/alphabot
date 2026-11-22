@@ -32,7 +32,7 @@ Open [http://localhost:3000](http://localhost:3000) → **Register**. You land o
 | Active profile | Balanced crypto (`BTC/USDT`, `ETH/USDT`, `SOL/USDT`) |
 | Kill switch | Off |
 
-The walkthrough also covers signing up for Webull’s sandbox (paper trading) API and pasting App Key / App Secret in the UI. Confirm on **Dashboard** (`/dashboard`): mode is **paper**, kill is off. Worker logs should include:
+The walkthrough also covers signing up for Webull’s sandbox (paper trading) API and pasting App Key / App Secret in the UI. Confirm on **Campus** (`/dashboard/campus`) or the **Trading safety** status bar (Paper / Kill / Bot): mode is **paper**, kill is off. Use **Turn kill off to trade** on Campus, Floor, Getting Started, or Connect if kill is on. Worker logs should include:
 
 `listening on queues: ingestion, backtest, execution, signal, reconcile, scheduler`
 
@@ -137,9 +137,10 @@ Optional equity demo (still paper, still no keys): wizard → Mock market data +
 
 ## 6. Safety checks while you watch
 
-1. Turn **Kill on** from the dashboard → **Run one tick now** → policy card should fail on the kill switch; no new fill.
-2. **Kill off**, then **Start bot** again only if you want autonomous ticks to resume.
+1. Turn **Kill on** from the Campus / Floor / Connect status bar → **Run one tick now** → policy card should fail on the kill switch; no new fill.
+2. **Turn kill off to trade**, then **Start bot** again only if you want autonomous ticks to resume.
 3. **Stop bot** on the wizard disarms the scheduler; it does not cancel working live orders (irrelevant in paper).
+4. **Live (limited)** in Connect always shows an **Are you sure?** confirm; the API requires `confirm: true`. Getting Started never enables live.
 
 ---
 

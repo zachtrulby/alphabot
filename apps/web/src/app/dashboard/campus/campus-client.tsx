@@ -6,6 +6,7 @@ import { signOut } from "next-auth/react";
 import { api } from "@/lib/api-client";
 import { DashboardNav } from "../dashboard-nav";
 import { BetaFeedbackPanel } from "../components/beta-feedback-panel";
+import { TradingSafetyBar } from "../components/trading-safety-bar";
 import { CampusMap, type CampusPeek } from "./components/campus-map";
 
 export function CampusClient() {
@@ -14,9 +15,14 @@ export function CampusClient() {
   const [disabled, setDisabled] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [guide, setGuide] = useState(false);
 
   const refresh = useCallback(async () => {
-    const res = await api<CampusPeek & { botMode?: string; error?: unknown }>("/api/v1/campus");
+    const [res, ws] = await Promise.all([
+      api<CampusPeek & { botMode?: string; error?: unknown }>("/api/v1/campus"),
+      api<{ gettingStartedCompleted?: boolean }>("/api/v1/workspace"),
+    ]);
+    if (ws.ok) setGuide(ws.body.gettingStartedCompleted !== true);
     if (res.status === 404) {
       setDisabled(true);
       setMsg("Gamified agents are off for this workspace.");
@@ -83,6 +89,15 @@ export function CampusClient() {
           </button>
         </div>
       </header>
+
+      <TradingSafetyBar className="campus-safety" />
+
+      {guide ? (
+        <p className="campus-guide" role="note">
+          New here? Follow <Link href="/dashboard/getting-started">Getting Started</Link> — Paper → kill off → Floor →
+          Hire Basic. Or use the status bar above.
+        </p>
+      ) : null}
 
       {msg ? <p className="muted">{msg}</p> : null}
 
