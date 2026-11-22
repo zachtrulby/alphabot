@@ -40,8 +40,8 @@ export function ArenaClient({
     void (async () => {
       const w = await api<{ botMode: string }>("/api/v1/workspace");
       if (w.ok && !initialMode) setMode(workspaceLane(w.body.botMode));
-      const bot = await api<{ bot: { status?: string } | null }>("/api/v1/bot");
-      if (bot.ok) setBotRunning(bot.body.bot?.status === "running");
+      const bot = await api<{ bot: { status?: string } | null; runningCount?: number }>("/api/v1/bot");
+      if (bot.ok) setBotRunning((bot.body.runningCount ?? 0) > 0 || bot.body.bot?.status === "running");
       setReady(true);
     })();
   }, [initialMode]);

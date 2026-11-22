@@ -28,7 +28,12 @@ export async function processSchedulerFanout(
     });
     if (last && now - last.createdAt.getTime() < TICK_INTERVAL_MIN * 60_000) continue;
     const bucket = Math.floor(now / (TICK_INTERVAL_MIN * 60_000));
-    await queues.signal.add("tick", { workspaceId: bot.workspaceId, botInstanceId: bot.id }, { jobId: `tick-${bot.workspaceId}-${bucket}` });
+    // Phase 2: unique job per bot instance so concurrent quants all tick.
+    await queues.signal.add(
+      "tick",
+      { workspaceId: bot.workspaceId, botInstanceId: bot.id },
+      { jobId: `tick-${bot.id}-${bucket}` },
+    );
     ticks++;
   }
 

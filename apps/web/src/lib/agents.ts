@@ -15,6 +15,7 @@ import {
 } from "@alphabot/core-domain";
 import type { Prisma, PrismaClient, Workspace } from "@alphabot/db";
 import { prisma } from "./prisma";
+import { ensureBotForAgent } from "./concurrent-bots";
 
 export const GAMIFIED_AGENTS_FLAG = "gamified_agents";
 
@@ -117,18 +118,12 @@ export async function lazyBackfillAgentsFromProfiles(workspaceId: string, tx: Tx
       where: { id: profile.id },
       data: { agentId: agent.id },
     });
-    if (profile.isActive) {
-      const bot = await tx.botInstance.findFirst({
-        where: { workspaceId },
-        orderBy: { createdAt: "asc" },
-      });
-      if (bot) {
-        await tx.botInstance.update({
-          where: { id: bot.id },
-          data: { strategyProfileId: profile.id, agentVersionId: version.id },
-        });
-      }
-    }
+    await ensureBotForAgent(tx, {
+      workspaceId,
+      agentId: agent.id,
+      strategyProfileId: profile.id,
+      agentVersionId: version.id,
+    });
   }
 }
 
@@ -348,10 +343,7 @@ async function activateAgentVersionInTx(
     });
   }
 
-  await tx.strategyProfile.updateMany({
-    where: { workspaceId: input.workspaceId },
-    data: { isActive: false },
-  });
+  // Phase 2: arm this quant without disarming concurrent peers.
   await tx.strategyProfile.update({
     where: { id: profile.id },
     data: {
@@ -361,25 +353,12 @@ async function activateAgentVersionInTx(
     },
   });
 
-  const bot = await tx.botInstance.findFirst({
-    where: { workspaceId: input.workspaceId },
-    orderBy: { createdAt: "asc" },
+  await ensureBotForAgent(tx, {
+    workspaceId: input.workspaceId,
+    agentId: input.agentId,
+    strategyProfileId: profile.id,
+    agentVersionId: version.id,
   });
-  if (bot) {
-    await tx.botInstance.update({
-      where: { id: bot.id },
-      data: { strategyProfileId: profile.id, agentVersionId: version.id },
-    });
-  } else {
-    await tx.botInstance.create({
-      data: {
-        workspaceId: input.workspaceId,
-        strategyProfileId: profile.id,
-        agentVersionId: version.id,
-        status: "stopped",
-      },
-    });
-  }
 
   if (input.resetPaper) {
     await tx.paperPortfolio.upsert({

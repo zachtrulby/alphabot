@@ -47,6 +47,8 @@ export function DeskClient({ agentId }: { agentId: string }) {
   const [symbol, setSymbol] = useState<string>("");
   const [timeframe, setTimeframe] = useState<string>("1h");
   const [botRunning, setBotRunning] = useState(false);
+  const [runningCount, setRunningCount] = useState(0);
+  const [maxConcurrent, setMaxConcurrent] = useState(20);
   const [tradingBudgetUsd, setTradingBudgetUsd] = useState<number | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -56,7 +58,11 @@ export function DeskClient({ agentId }: { agentId: string }) {
     const [a, w, bot] = await Promise.all([
       api<AgentDetail>(`/api/v1/agents/${agentId}`),
       api<{ botMode: string; tradingBudgetUsd: number | null }>("/api/v1/workspace"),
-      api<{ bot: { status?: string } | null }>("/api/v1/bot"),
+      api<{
+        bot: { status?: string } | null;
+        runningCount?: number;
+        maxConcurrent?: number;
+      }>(`/api/v1/agents/${agentId}/bot`),
     ]);
 
     if (a.status === 404) {
@@ -82,7 +88,11 @@ export function DeskClient({ agentId }: { agentId: string }) {
     setTradingBudgetUsd(
       w.ok && typeof w.body.tradingBudgetUsd === "number" ? w.body.tradingBudgetUsd : null,
     );
-    if (bot.ok) setBotRunning(bot.body.bot?.status === "running");
+    if (bot.ok) {
+      setBotRunning(bot.body.bot?.status === "running");
+      setRunningCount(bot.body.runningCount ?? 0);
+      setMaxConcurrent(bot.body.maxConcurrent ?? 20);
+    }
 
     const cfg = parseVersionConfig(a.body.activeVersion?.config);
     if (cfg?.symbols?.length) {
@@ -142,6 +152,23 @@ export function DeskClient({ agentId }: { agentId: string }) {
     })();
   }, [agentId, mode]);
 
+  async function toggleRun() {
+    const action = botRunning ? "stop" : "start";
+    if (action === "start" && runningCount >= maxConcurrent) {
+      setMsg(`At most ${maxConcurrent} quants can trade at once. Stop one first.`);
+      return;
+    }
+    setBusy(true);
+    const r = await api(`/api/v1/agents/${agentId}/bot`, { method: "POST", json: { action } });
+    setBusy(false);
+    if (!r.ok) {
+      setMsg(errText(r.body.error));
+      return;
+    }
+    setBotRunning(action === "start");
+    void refreshCore();
+  }
+
   async function fire() {
     if (!agent) return;
     if (
@@ -160,7 +187,7 @@ export function DeskClient({ agentId }: { agentId: string }) {
   }
 
   const config = parseVersionConfig(agent?.activeVersion?.config);
-  const live = Boolean(botRunning && agent?.isActive);
+  const live = botRunning;
   const snap = agent ? snapshotForMode(agent.metrics, mode, "30d") : null;
   const symbols = config?.symbols ?? [];
   const timeframes = (config?.timeframes as string[] | undefined) ?? ["1h", "24h"];
@@ -229,6 +256,14 @@ export function DeskClient({ agentId }: { agentId: string }) {
           <DashboardNav includeHome={false} />
           <button
             className="btn"
+            type="button"
+            disabled={busy || (!botRunning && runningCount >= maxConcurrent)}
+            onClick={() => void toggleRun()}
+          >
+            {botRunning ? "Stop" : "Start"}
+          </button>
+          <button
+            className="btn btn-ghost"
             type="button"
             onClick={() => setSheetOpen(true)}
             disabled={!config || busy}
