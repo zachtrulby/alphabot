@@ -5,6 +5,7 @@ import { metricModeSchema } from "@alphabot/core-domain";
 import { prisma } from "@/lib/prisma";
 import { getWorkspaceForUser } from "@/lib/workspace";
 import { isGamifiedAgentsEnabled } from "@/lib/agents";
+import { isLedgerOutcome } from "@/lib/outcomes";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -36,16 +37,18 @@ export async function GET(req: Request, ctx: Ctx) {
     return NextResponse.json({ error: "Invalid query", details: parsed.error.flatten() }, { status: 400 });
   }
 
-  const rows = await prisma.agentTradeOutcome.findMany({
-    where: {
-      agentId: id,
-      workspaceId: ws.id,
-      ...(parsed.data.mode ? { metricMode: parsed.data.mode } : {}),
-      ...(parsed.data.cursor ? { id: { lt: parsed.data.cursor } } : {}),
-    },
-    orderBy: [{ resolvedAt: "desc" }, { id: "desc" }],
-    take: parsed.data.limit + 1,
-  });
+  const rows = (
+    await prisma.agentTradeOutcome.findMany({
+      where: {
+        agentId: id,
+        workspaceId: ws.id,
+        ...(parsed.data.mode ? { metricMode: parsed.data.mode } : {}),
+        ...(parsed.data.cursor ? { id: { lt: parsed.data.cursor } } : {}),
+      },
+      orderBy: [{ resolvedAt: "desc" }, { id: "desc" }],
+      take: Math.min(parsed.data.limit * 4, 200),
+    })
+  ).filter((o) => isLedgerOutcome({ side: o.side, pnlUsd: o.pnlUsd }));
 
   const hasMore = rows.length > parsed.data.limit;
   const page = hasMore ? rows.slice(0, parsed.data.limit) : rows;

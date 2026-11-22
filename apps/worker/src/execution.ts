@@ -417,25 +417,60 @@ async function executePaper(
   await prisma.auditEvent.create({
     data: { userId: ws.userId, action: "order_executed", metaJson: json({ orderIntentId: intent.id, mode: "paper", px, qty }) },
   });
-  // Floor cards read AgentTradeOutcome + snapshots — dual-write buys and sells (not only sells).
+  // Floor/Desk ledger: sells = realized; open lots get a standing MTM row (updated on holds).
   try {
-    const { resolveActiveAgent, recordRealizedOutcome } = await import("./lib/agent-metrics.js");
-    const agent =
-      input.agentRef ?? (await resolveActiveAgent(prisma, ws.id));
+    const {
+      resolveActiveAgent,
+      recordRealizedOutcome,
+      recordPaperMarkToMarket,
+      clearPaperMarkToMarket,
+    } = await import("./lib/agent-metrics.js");
+    const agent = input.agentRef ?? (await resolveActiveAgent(prisma, ws.id));
     if (agent) {
-      await recordRealizedOutcome(prisma, {
-        workspaceId: ws.id,
-        agent,
-        metricMode: "paper",
-        botMode: "paper",
-        symbol: intent.symbol,
-        side,
-        pnlUsd: side === "sell" ? (realizedPnlUsd ?? 0) : 0,
-        notionalUsd: notional,
-        orderIntentId: intent.id,
-        botRunId: chain.runId,
-        idempotencyParts: ["paper", intent.id],
-      });
+      if (side === "sell") {
+        const stillOpen = positions.find((p) => p.symbol === intent.symbol && p.qty > 1e-9);
+        if (!stillOpen) {
+          await clearPaperMarkToMarket(prisma, { agentId: agent.agentId, symbol: intent.symbol });
+        }
+        await recordRealizedOutcome(prisma, {
+          workspaceId: ws.id,
+          agent,
+          metricMode: "paper",
+          botMode: "paper",
+          symbol: intent.symbol,
+          side: "sell",
+          pnlUsd: realizedPnlUsd ?? 0,
+          notionalUsd: notional,
+          orderIntentId: intent.id,
+          botRunId: chain.runId,
+          idempotencyParts: ["paper", intent.id],
+        });
+        if (stillOpen) {
+          await recordPaperMarkToMarket(prisma, {
+            workspaceId: ws.id,
+            agent,
+            symbol: intent.symbol,
+            qty: stillOpen.qty,
+            avgPx: stillOpen.avgPx,
+            mid: px,
+            botRunId: chain.runId,
+          });
+        }
+      } else {
+        // Buy: seed MTM so Desk/Floor leave $0 immediately after entry.
+        const open = positions.find((p) => p.symbol === intent.symbol && p.qty > 0);
+        if (open) {
+          await recordPaperMarkToMarket(prisma, {
+            workspaceId: ws.id,
+            agent,
+            symbol: intent.symbol,
+            qty: open.qty,
+            avgPx: open.avgPx,
+            mid: quoteMid(quote),
+            botRunId: chain.runId,
+          });
+        }
+      }
     }
   } catch (e) {
     console.warn("[worker] paper score dual-write failed", (e as Error).message);

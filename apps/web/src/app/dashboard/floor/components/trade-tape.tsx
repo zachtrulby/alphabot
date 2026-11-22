@@ -137,7 +137,7 @@ export function TradeTape({ agentId, mode, initial }: Props) {
                 </td>
                 <td align="right" className={o.pnlUsd >= 0 ? "ok" : "bad"}>
                   {formatUsd(o.pnlUsd)}
-                  {o.hit ? "" : " · miss"}
+                  {o.side === "hold" ? " · mark" : o.hit ? "" : " · miss"}
                 </td>
                 <td className="muted">{o.metricMode}</td>
               </tr>

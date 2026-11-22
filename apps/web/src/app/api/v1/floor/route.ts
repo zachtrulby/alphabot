@@ -82,7 +82,12 @@ export async function GET() {
       const bot = botByAgent.get(a.id) ?? null;
       const dayStart = new Date();
       dayStart.setHours(0, 0, 0, 0);
-      const peek = a.tradeOutcomes.slice(0, 5).map((o) => ({
+      const ledger = a.tradeOutcomes.filter((o) => {
+        const pnl = Math.abs(Number(o.pnlUsd));
+        if (o.side === "hold" || o.side === "buy") return pnl > 1e-9;
+        return true;
+      });
+      const peek = ledger.slice(0, 5).map((o) => ({
         id: o.id,
         symbol: o.symbol,
         side: o.side,
@@ -90,19 +95,19 @@ export async function GET() {
         resolvedAt: o.resolvedAt.toISOString(),
         metricMode: o.metricMode,
       }));
-      // Spark: cumulative realized PnL across recent resolved fills/holds (holds = 0).
+      // Spark: cumulative ledger PnL (realized sells + standing open MTM holds).
       let cum = 0;
-      const spark = a.tradeOutcomes
+      const spark = ledger
         .slice()
         .reverse()
         .map((o) => {
           cum += Number(o.pnlUsd);
           return cum;
         });
-      const sessionPnlUsd = a.tradeOutcomes
+      const sessionPnlUsd = ledger
         .filter((o) => o.resolvedAt >= dayStart)
         .reduce((s, o) => s + Number(o.pnlUsd), 0);
-      const totalPnlUsd = a.tradeOutcomes.reduce((s, o) => s + Number(o.pnlUsd), 0);
+      const totalPnlUsd = ledger.reduce((s, o) => s + Number(o.pnlUsd), 0);
       return {
         id: a.id,
         slug: a.slug,

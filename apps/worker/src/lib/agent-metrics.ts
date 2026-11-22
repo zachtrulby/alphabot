@@ -179,14 +179,20 @@ export async function refreshModeSnapshots(
 
   for (const window of WINDOWS) {
     const since = windowStart(window, ws?.budgetStartedAt ?? null, now);
-    const outcomes = await prisma.agentTradeOutcome.findMany({
-      where: {
-        agentId: input.agentId,
-        workspaceId: input.workspaceId,
-        metricMode: input.metricMode,
-        ...(since ? { resolvedAt: { gte: since } } : {}),
-      },
-      orderBy: { resolvedAt: "asc" },
+    const outcomes = (
+      await prisma.agentTradeOutcome.findMany({
+        where: {
+          agentId: input.agentId,
+          workspaceId: input.workspaceId,
+          metricMode: input.metricMode,
+          ...(since ? { resolvedAt: { gte: since } } : {}),
+        },
+        orderBy: { resolvedAt: "asc" },
+      })
+    ).filter((o) => {
+      const pnl = Math.abs(Number(o.pnlUsd));
+      if (o.side === "hold" || o.side === "buy") return pnl > 1e-9;
+      return true;
     });
     const summary = summarizeOutcomes(outcomes.map((o) => ({ hit: o.hit, pnlUsd: Number(o.pnlUsd) })));
     const watermark = outcomes.at(-1)?.resolvedAt ?? null;
@@ -283,6 +289,77 @@ export async function recordRealizedOutcome(
     workspaceId: input.workspaceId,
     agentId: input.agent.agentId,
     metricMode: input.metricMode,
+  });
+}
+
+/** Stable key for the open mark-to-market row (one per agent×symbol in paper). */
+export function paperMarkIdempotencyKey(agentId: string, symbol: string): string {
+  return outcomeKey(["paper", "mtm", agentId, symbol]);
+}
+
+/**
+ * Upsert open-lot unrealized PnL so Floor/Desk totals move between fills.
+ * Replaces the prior POC that wrote a fresh $0 hold every tick (hit-rate poison).
+ */
+export async function recordPaperMarkToMarket(
+  prisma: PrismaClient,
+  input: {
+    workspaceId: string;
+    agent: AgentRef;
+    symbol: string;
+    qty: number;
+    avgPx: number;
+    mid: number;
+    botRunId?: string;
+  },
+) {
+  const pnlUsd = input.qty * (input.mid - input.avgPx);
+  const notionalUsd = Math.max(input.qty * input.mid, 1e-8);
+  const now = new Date();
+  const hit = outcomeHit(pnlUsd);
+  const idempotencyKey = paperMarkIdempotencyKey(input.agent.agentId, input.symbol);
+
+  await prisma.agentTradeOutcome.upsert({
+    where: { idempotencyKey },
+    create: {
+      workspaceId: input.workspaceId,
+      agentId: input.agent.agentId,
+      agentVersionId: input.agent.agentVersionId,
+      metricMode: "paper",
+      symbol: input.symbol,
+      side: "hold",
+      decisionAt: now,
+      resolvedAt: now,
+      hit,
+      pnlUsd,
+      notionalUsd,
+      botRunId: input.botRunId,
+      idempotencyKey,
+    },
+    update: {
+      agentVersionId: input.agent.agentVersionId,
+      pnlUsd,
+      notionalUsd,
+      hit,
+      resolvedAt: now,
+      botRunId: input.botRunId,
+    },
+  });
+
+  await refreshModeSnapshots(prisma, {
+    workspaceId: input.workspaceId,
+    agentId: input.agent.agentId,
+    metricMode: "paper",
+  });
+}
+
+/** Drop the standing MTM row when the paper lot is fully (or partially last) closed. */
+export async function clearPaperMarkToMarket(
+  prisma: PrismaClient,
+  input: { agentId: string; symbol: string },
+) {
+  await prisma.agentTradeOutcome.deleteMany({
+    where: { idempotencyKey: paperMarkIdempotencyKey(input.agentId, input.symbol) },
   });
 }
 

@@ -368,20 +368,16 @@ export function FloorClient() {
                         <li key={t.id}>
                           <span
                             className={
-                              t.side === "hold"
-                                ? "muted"
-                                : t.pnlUsd > 0
-                                  ? "ok"
-                                  : t.pnlUsd < 0 || t.side === "sell"
-                                    ? "bad"
-                                    : "ok"
+                              t.pnlUsd > 0
+                                ? "ok"
+                                : t.pnlUsd < 0 || t.side === "sell"
+                                  ? "bad"
+                                  : "muted"
                             }
                           >
                             {t.side.toUpperCase()} {t.symbol}
                           </span>{" "}
-                          <span className="muted">
-                            {t.side === "hold" ? "—" : formatUsd(t.pnlUsd)}
-                          </span>
+                          <span className={t.pnlUsd >= 0 ? "ok" : "bad"}>{formatUsd(t.pnlUsd)}</span>
                         </li>
                       ))
                     )}

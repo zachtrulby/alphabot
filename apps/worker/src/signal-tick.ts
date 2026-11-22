@@ -207,24 +207,24 @@ async function tickSymbol(
   // 4. Signal
   await chain.add("Signal", `${sig.action.toUpperCase()}${sig.action === "hold" ? "" : ` · ${sig.urgency} urgency`}`, sig.reason, json(sig));
   if (sig.action === "hold") {
-    // Surface holds on Floor cards (tape + decisionCount) in paper/mock POC.
+    // Open lots: mark-to-market so Floor/Desk PnL moves between fills (no more $0 hold spam).
     if (mode === "paper" && c.agentId && c.agentVersionId) {
       try {
-        const { recordRealizedOutcome } = await import("./lib/agent-metrics.js");
-        await recordRealizedOutcome(prisma, {
-          workspaceId: ws.id,
-          agent: { agentId: c.agentId, agentVersionId: c.agentVersionId },
-          metricMode: "paper",
-          botMode: "paper",
-          symbol,
-          side: "hold",
-          pnlUsd: 0,
-          notionalUsd: 1,
-          botRunId: chain.runId,
-          idempotencyParts: ["paper-hold", chain.runId, symbol],
-        });
+        const pos = (await paperPositions(prisma, ws.id)).find((p) => p.symbol === symbol && p.qty > 0);
+        if (pos) {
+          const { recordPaperMarkToMarket } = await import("./lib/agent-metrics.js");
+          await recordPaperMarkToMarket(prisma, {
+            workspaceId: ws.id,
+            agent: { agentId: c.agentId, agentVersionId: c.agentVersionId },
+            symbol,
+            qty: pos.qty,
+            avgPx: pos.avgPx,
+            mid: quoteMid(quote),
+            botRunId: chain.runId,
+          });
+        }
       } catch (e) {
-        console.warn("[worker] paper hold dual-write failed", (e as Error).message);
+        console.warn("[worker] paper MTM dual-write failed", (e as Error).message);
       }
     }
     await chain.finish("completed");

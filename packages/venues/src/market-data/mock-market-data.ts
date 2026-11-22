@@ -21,6 +21,31 @@ function hash(s: string): number {
   return h >>> 0;
 }
 
+/**
+ * Chart-scale bases so paper fills / MTM match Live Desk OHLCV (~synthesizeOhlcv),
+ * instead of the old $10–$70 toy walk that left crypto desks stuck at $0 PnL.
+ */
+export function defaultMockBasePrice(symbol: string): number {
+  const s = symbol.toUpperCase();
+  if (s.includes("BTC")) return 55_000;
+  if (s.includes("ETH")) return 3_200;
+  if (s.includes("SOL")) return 145;
+  if (s.includes("AVAX")) return 35;
+  const known: Record<string, number> = {
+    SPLG: 65,
+    SCHD: 28,
+    XLF: 42,
+    SPY: 520,
+    QQQ: 480,
+    F: 12,
+    T: 18,
+    PFE: 28,
+    BAC: 35,
+  };
+  if (known[s] != null) return known[s]!;
+  return 10 + (hash(symbol) % 60);
+}
+
 /** Deterministic per-symbol random walk; useful for paper mode and tests. */
 export class MockMarketData implements MarketDataPort {
   readonly id: string;
@@ -32,15 +57,15 @@ export class MockMarketData implements MarketDataPort {
   }
 
   priceAt(symbol: string, ts: number): number {
-    const base = this.opts.basePrice?.(symbol) ?? 10 + (hash(symbol) % 60);
+    const base = this.opts.basePrice?.(symbol) ?? defaultMockBasePrice(symbol);
     const t = ts / 3_600_000;
     const phase = (hash(symbol) % 1000) / 100;
-    // Higher-frequency noise + periodic dips so paper/mock mean-reversion actually fires (POC).
-    const noise = 0.018 * Math.sin(t * 5.3 + phase * 1.7);
+    // Higher-frequency noise + periodic dips/spikes so paper mean-reversion fires buys & exits.
+    const noise = 0.028 * Math.sin(t * 5.3 + phase * 1.7) + 0.012 * Math.sin(t * 11.1 + phase);
     const hourBucket = Math.floor(t);
     const dipRoll = hash(`${symbol}:dip:${hourBucket}`) % 100;
-    const dip = dipRoll < 28 ? -0.045 - (dipRoll % 10) / 1000 : dipRoll > 88 ? 0.025 : 0;
-    return base * (1 + 0.02 * Math.sin(t / 3 + phase) + 0.005 * Math.sin(t * 2.7 + phase * 2) + noise + dip);
+    const dip = dipRoll < 34 ? -0.06 - (dipRoll % 12) / 800 : dipRoll > 86 ? 0.035 : 0;
+    return base * (1 + 0.025 * Math.sin(t / 3 + phase) + 0.008 * Math.sin(t * 2.7 + phase * 2) + noise + dip);
   }
 
   async getQuote(symbol: string): Promise<Quote> {
