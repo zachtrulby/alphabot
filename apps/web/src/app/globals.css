@@ -8,7 +8,13 @@
   --accent: #3b82f6;
   --danger: #ef4444;
   --ok: #22c55e;
-  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+  /* Ticker House tokens (Phase 6) */
+  --brass: #c4a35a;
+  --brass-dim: #8a7340;
+  --ink: #0a1210;
+  --blotter: #1a3d32;
+  --lamp: #f0d48a;
+  font-family: var(--font-sans), "Outfit", ui-sans-serif, system-ui, sans-serif;
 }
 * {
   box-sizing: border-box;
@@ -18,6 +24,12 @@ body {
   background: var(--bg);
   color: var(--text);
   line-height: 1.5;
+}
+h1,
+h2,
+.campus-display,
+.campus-plaque-title {
+  font-family: var(--font-display), "Fraunces", Georgia, serif;
 }
 a {
   color: var(--accent);
@@ -1410,6 +1422,362 @@ button {
   .mm-stage-active,
   .mm-live-dot {
     animation: none !important;
+  }
+}
+
+/* Phase 6 — Ticker House campus (unique Alphabot motion; not Roblox-tied) */
+.campus-shell {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 1.25rem 1.25rem 2.5rem;
+  background:
+    radial-gradient(900px 420px at 10% -10%, color-mix(in srgb, var(--blotter) 55%, transparent), transparent 60%),
+    radial-gradient(700px 380px at 90% 0%, color-mix(in srgb, var(--brass) 12%, transparent), transparent 55%),
+    linear-gradient(180deg, #0e1412 0%, var(--bg) 45%);
+  min-height: 100vh;
+}
+.campus-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  margin-bottom: 0.85rem;
+}
+.campus-kicker {
+  margin: 0;
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--brass);
+}
+.campus-display {
+  margin: 0.2rem 0 0;
+  font-size: clamp(1.85rem, 4vw, 2.4rem);
+  letter-spacing: -0.03em;
+  color: color-mix(in srgb, var(--lamp) 70%, var(--text));
+}
+.campus-lede {
+  margin: 0.4rem 0 0;
+  max-width: 36rem;
+  font-size: 0.92rem;
+}
+.campus-ticker {
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--brass) 40%, var(--border));
+  border-radius: 4px;
+  background: var(--ink);
+  margin-bottom: 1.15rem;
+  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+}
+.campus-ticker-track {
+  display: flex;
+  width: max-content;
+  gap: 3rem;
+  padding: 0.4rem 0;
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ok);
+  white-space: nowrap;
+  animation: campus-ticker-scroll 28s linear infinite;
+}
+@keyframes campus-ticker-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.campus-map {
+  display: grid;
+  gap: 0.85rem;
+}
+.campus-zones {
+  display: grid;
+  gap: 0.85rem;
+  grid-template-columns: 1fr 1fr;
+  grid-template-areas:
+    "board office"
+    "floor floor"
+    "legacies legacies";
+}
+.campus-zone--board {
+  grid-area: board;
+}
+.campus-zone--office {
+  grid-area: office;
+}
+.campus-zone--floor {
+  grid-area: floor;
+  min-height: 11rem;
+}
+.campus-zone--legacies {
+  grid-area: legacies;
+  min-height: 5.5rem;
+}
+.campus-zone {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  text-decoration: none;
+  color: inherit;
+  min-height: 9.5rem;
+  padding: 1rem;
+  border-radius: 14px;
+  border: 2px solid color-mix(in srgb, var(--brass) 35%, var(--border));
+  background:
+    linear-gradient(160deg, color-mix(in srgb, var(--panel) 70%, var(--ink)), var(--panel));
+  overflow: hidden;
+  transition:
+    transform 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+  box-shadow: 0 8px 0 color-mix(in srgb, var(--ink) 80%, #000);
+}
+.campus-zone:hover,
+.campus-zone:focus-visible {
+  transform: translateY(-4px);
+  border-color: var(--brass);
+  box-shadow: 0 12px 0 color-mix(in srgb, var(--brass-dim) 55%, #000);
+  outline: none;
+}
+.campus-zone:active {
+  transform: translateY(2px) scale(0.985);
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--ink) 80%, #000);
+}
+.campus-plaque {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  gap: 0.15rem;
+  max-width: 18rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 6px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--brass) 28%, #2a2418), #1a1610);
+  border: 1px solid color-mix(in srgb, var(--brass) 55%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--lamp) 35%, transparent);
+}
+.campus-plaque-title {
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--lamp);
+  letter-spacing: -0.02em;
+}
+.campus-plaque-sub {
+  font-size: 0.78rem;
+  color: color-mix(in srgb, var(--lamp) 55%, var(--muted));
+}
+.campus-plaque-peek {
+  margin-top: 0.25rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ok);
+}
+.campus-plaque-enter {
+  margin-top: 0.35rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--brass);
+}
+.campus-zone-deco {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.campus-zone--board {
+  background:
+    radial-gradient(circle at 80% 30%, color-mix(in srgb, var(--brass) 18%, transparent), transparent 45%),
+    linear-gradient(145deg, #1a1510, #121820);
+}
+.campus-gavel {
+  position: absolute;
+  right: 12%;
+  top: 22%;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, var(--brass), var(--brass-dim));
+  box-shadow: 0 10px 18px color-mix(in srgb, #000 55%, transparent);
+  animation: campus-gavel-pulse 3.2s ease-in-out infinite;
+}
+.campus-gavel::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 6px;
+  height: 28px;
+  margin-left: -3px;
+  background: linear-gradient(180deg, var(--brass-dim), #4a3a22);
+  border-radius: 2px;
+}
+@keyframes campus-gavel-pulse {
+  0%,
+  100% {
+    transform: translateY(0);
+    filter: brightness(1);
+  }
+  50% {
+    transform: translateY(3px);
+    filter: brightness(1.12);
+  }
+}
+.campus-zone--office {
+  background:
+    linear-gradient(180deg, #0d1a14 0%, #121820 100%);
+}
+.campus-crt {
+  position: absolute;
+  right: 10%;
+  top: 18%;
+  width: 88px;
+  height: 58px;
+  border-radius: 6px;
+  border: 2px solid color-mix(in srgb, var(--ok) 40%, var(--border));
+  background:
+    repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      color-mix(in srgb, var(--ok) 12%, transparent) 2px,
+      color-mix(in srgb, var(--ok) 12%, transparent) 3px
+    ),
+    #06140e;
+  box-shadow: 0 0 24px color-mix(in srgb, var(--ok) 25%, transparent);
+  animation: campus-crt-shimmer 2.8s linear infinite;
+}
+@keyframes campus-crt-shimmer {
+  from {
+    background-position: 0 0, 0 0;
+  }
+  to {
+    background-position: 0 12px, 0 0;
+  }
+}
+.campus-zone--floor {
+  background:
+    radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--blotter) 40%, transparent), transparent 55%),
+    linear-gradient(180deg, #101816, #0e1418);
+}
+.campus-desks {
+  position: absolute;
+  inset: 12% 8% 28%;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.75rem;
+  align-items: end;
+}
+.campus-desks i {
+  display: block;
+  height: 38%;
+  border-radius: 4px 4px 2px 2px;
+  background: color-mix(in srgb, var(--panel) 70%, var(--blotter));
+  border: 1px solid color-mix(in srgb, var(--ok) 25%, var(--border));
+  position: relative;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--lamp) 18%, transparent);
+}
+.campus-desks i::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -10px;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  border-radius: 50%;
+  background: var(--lamp);
+  box-shadow: 0 0 10px var(--lamp);
+  animation: campus-lamp-breath 2.4s ease-in-out infinite;
+}
+.campus-desks i:nth-child(2)::before {
+  animation-delay: 0.4s;
+}
+.campus-desks i:nth-child(3)::before {
+  animation-delay: 0.8s;
+}
+.campus-desks i:nth-child(4)::before {
+  animation-delay: 1.2s;
+}
+@keyframes campus-lamp-breath {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+}
+.campus-zone--legacies {
+  background:
+    linear-gradient(90deg, #16141c, #121820);
+  opacity: 0.95;
+}
+.campus-urns {
+  position: absolute;
+  right: 12%;
+  top: 30%;
+  display: flex;
+  gap: 1rem;
+}
+.campus-urns i {
+  width: 22px;
+  height: 36px;
+  border-radius: 4px 4px 10px 10px;
+  background: linear-gradient(180deg, #6b6578, #2c2834);
+  border: 1px solid #8a8498;
+}
+.campus-footer {
+  margin-top: 1.25rem;
+  display: flex;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 0.85rem;
+}
+.campus-footer a {
+  color: var(--brass);
+}
+.campus-text-btn {
+  background: none;
+  border: none;
+  color: var(--muted);
+  padding: 0;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media (max-width: 720px) {
+  .campus-zones {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "floor"
+      "board"
+      "office"
+      "legacies";
+  }
+  .campus-zone--floor {
+    min-height: 9rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .campus-ticker-track,
+  .campus-gavel,
+  .campus-crt,
+  .campus-desks i::before {
+    animation: none !important;
+  }
+  .campus-zone,
+  .campus-zone:hover,
+  .campus-zone:active {
+    transition: none;
+    transform: none;
   }
 }
 

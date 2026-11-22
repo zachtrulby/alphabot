@@ -261,6 +261,9 @@ export function CommitteeClient() {
       </div>
 
       <div className="row" style={{ marginBottom: "1rem", gap: "0.5rem", flexWrap: "wrap" }}>
+        <Link className="btn btn-ghost" href="/dashboard/campus">
+          ← Campus
+        </Link>
         <Link className="btn btn-ghost" href="/dashboard/floor">
           ← Floor
         </Link>

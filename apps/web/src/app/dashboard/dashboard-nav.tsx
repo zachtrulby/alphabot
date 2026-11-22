@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-/** V2 primary product surfaces — Floor ⇄ Boardroom; Office lives under Floor. */
+/** V2 primary surfaces — Campus home; Floor ⇄ Boardroom; Office under Floor. */
 export const DASHBOARD_PRIMARY_NAV = [
+  { href: "/dashboard/campus", label: "Campus", match: "/dashboard/campus" },
   { href: "/dashboard/floor", label: "Floor", match: "/dashboard/floor" },
   { href: "/dashboard/committee", label: "Boardroom", match: "/dashboard/committee" },
   { href: "/dashboard/legacies", label: "Legacies", match: "/dashboard/legacies" },
@@ -23,18 +24,18 @@ export function DashboardNav(props: {
 
   return (
     <nav className="dash-nav" aria-label="Primary">
-      {includeHome && !hideFloorBoardroom ? (
+      {includeHome ? (
         <Link
           className={`btn btn-ghost dash-nav-link${
-            pathname === "/dashboard" || pathname.startsWith("/dashboard/floor") ? " is-active" : ""
+            pathname === "/dashboard" || pathname.startsWith("/dashboard/campus") ? " is-active" : ""
           }`}
-          href="/dashboard/floor"
+          href="/dashboard/campus"
         >
-          Floor
+          Campus
         </Link>
       ) : null}
       {DASHBOARD_PRIMARY_NAV.filter((item) => {
-        if (includeHome && item.href === "/dashboard/floor") return false;
+        if (includeHome && item.href === "/dashboard/campus") return false;
         if (
           hideFloorBoardroom &&
           (item.href === "/dashboard/floor" || item.href === "/dashboard/committee")
