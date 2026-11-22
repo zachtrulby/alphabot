@@ -96,32 +96,33 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, inbox });
   }
 
-  if (parsed.data.action !== "send_canned") {
-    return NextResponse.json({ error: "Unsupported action" }, { status: 400 });
+  if (parsed.data.action === "send_canned") {
+    const { cannedId, send } = parsed.data;
+    const snap = await floorWidePnl(ws.id, mode);
+    const canned = cannedReportsFor(snap).find((c) => c.id === cannedId);
+    if (!canned) return NextResponse.json({ error: "Unknown canned report" }, { status: 404 });
+    const markSent = send !== false;
+    const now = markSent ? new Date() : null;
+    const report = await prisma.boardReport.create({
+      data: {
+        workspaceId: ws.id,
+        title: canned.title,
+        body: canned.body,
+        status: markSent ? "sent" : "draft",
+        createdByUserId: session.user.id,
+        sentAt: now,
+      },
+    });
+    await prisma.auditEvent.create({
+      data: {
+        userId: session.user.id,
+        action: markSent ? "board_report_sent" : "board_report_drafted",
+        metaJson: { reportId: report.id, cannedId: canned.id, via: "office_inbox" },
+      },
+    });
+    const inbox = await loadBoardInbox(ws.id, mode);
+    return NextResponse.json({ ok: true, report: serializeBoardReport(report), inbox });
   }
 
-  const snap = await floorWidePnl(ws.id, mode);
-  const canned = cannedReportsFor(snap).find((c) => c.id === parsed.data.cannedId);
-  if (!canned) return NextResponse.json({ error: "Unknown canned report" }, { status: 404 });
-  const send = parsed.data.send !== false;
-  const now = send ? new Date() : null;
-  const report = await prisma.boardReport.create({
-    data: {
-      workspaceId: ws.id,
-      title: canned.title,
-      body: canned.body,
-      status: send ? "sent" : "draft",
-      createdByUserId: session.user.id,
-      sentAt: now,
-    },
-  });
-  await prisma.auditEvent.create({
-    data: {
-      userId: session.user.id,
-      action: send ? "board_report_sent" : "board_report_drafted",
-      metaJson: { reportId: report.id, cannedId: canned.id, via: "office_inbox" },
-    },
-  });
-  const inbox = await loadBoardInbox(ws.id, mode);
-  return NextResponse.json({ ok: true, report: serializeBoardReport(report), inbox });
+  return NextResponse.json({ error: "Unsupported action" }, { status: 400 });
 }
