@@ -14,8 +14,8 @@ export function AgentChip({ name, isActive, onEdit }: Props) {
     return (
       <div className="ag-chip ag-chip--empty">
         <span className="muted">No active agent</span>
-        <Link className="btn btn-ghost" href="/dashboard/agents" style={{ padding: "0.25rem 0.55rem", fontSize: "0.8rem" }}>
-          Create agent
+        <Link className="btn btn-ghost" href="/dashboard/floor" style={{ padding: "0.25rem 0.55rem", fontSize: "0.8rem" }}>
+          Hire quant
         </Link>
       </div>
     );
@@ -35,8 +35,8 @@ export function AgentChip({ name, isActive, onEdit }: Props) {
             Edit
           </button>
         ) : null}
-        <Link className="btn btn-ghost" href="/dashboard/agents" style={{ padding: "0.25rem 0.55rem", fontSize: "0.8rem" }}>
-          Agents
+        <Link className="btn btn-ghost" href="/dashboard/floor" style={{ padding: "0.25rem 0.55rem", fontSize: "0.8rem" }}>
+          Floor
         </Link>
       </div>
     </div>

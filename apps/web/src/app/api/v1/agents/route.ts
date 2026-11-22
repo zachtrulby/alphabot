@@ -16,7 +16,7 @@ const createBodySchema = createAgentBodySchema.extend({
   activate: z.boolean().optional().default(false),
 });
 
-export async function GET() {
+export async function GET(req: Request) {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const ws = await getWorkspaceForUser(session.user.id);
@@ -26,9 +26,15 @@ export async function GET() {
 
   await lazyBackfillAgentsFromProfiles(ws.id);
 
+  const url = new URL(req.url);
+  const archivedOnly = url.searchParams.get("archived") === "1" || url.searchParams.get("archived") === "true";
+
   const agents = await prisma.agent.findMany({
-    where: { workspaceId: ws.id, archivedAt: null },
-    orderBy: { updatedAt: "desc" },
+    where: {
+      workspaceId: ws.id,
+      archivedAt: archivedOnly ? { not: null } : null,
+    },
+    orderBy: archivedOnly ? { archivedAt: "desc" } : { updatedAt: "desc" },
     include: {
       activeVersion: true,
       strategyProfile: { select: { id: true, isActive: true } },
@@ -44,6 +50,7 @@ export async function GET() {
       slug: a.slug,
       displayName: a.displayName,
       origin: a.origin,
+      archivedAt: a.archivedAt?.toISOString() ?? null,
       activeVersion: a.activeVersion ? serializeVersion(a.activeVersion) : null,
       strategyProfileId: a.strategyProfile?.id ?? null,
       isActive: Boolean(a.strategyProfile?.isActive),

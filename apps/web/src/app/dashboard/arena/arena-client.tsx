@@ -185,7 +185,7 @@ export function ArenaClient({
       {podium.length > 0 ? (
         <div className="ar-podium" aria-label="Top 3">
           {podium.map((r, i) => (
-            <Link key={r.agentId} href={`/dashboard/agents/${r.agentId}`} className={`ar-podium-slot ar-metal-${i + 1}`}>
+            <Link key={r.agentId} href={`/dashboard/floor/${r.agentId}`} className={`ar-podium-slot ar-metal-${i + 1}`}>
               <div className="ar-podium-rank">#{i + 1}</div>
               <div className="ar-podium-name">
                 {r.displayName}
@@ -216,7 +216,7 @@ export function ArenaClient({
                   .filter(Boolean)
                   .join(" ")}
               >
-                <Link href={`/dashboard/agents/${r.agentId}`} className="ar-row">
+                <Link href={`/dashboard/floor/${r.agentId}`} className="ar-row">
                   <span className="ar-rank">{rankLabel}</span>
                   <span className="ar-name">
                     {r.displayName}
@@ -240,7 +240,7 @@ export function ArenaClient({
         {sorted.length === 0 ? (
           <p className="muted">
             No agents yet.{" "}
-            <Link href="/dashboard/agents">Forge from preset</Link>
+            <Link href="/dashboard/floor">Hire on Floor</Link>
           </p>
         ) : null}
       </section>

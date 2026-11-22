@@ -50,7 +50,7 @@ export function GettingStartedClient() {
     return done;
   }, [stepIndex]);
 
-  async function complete(redirectTo = "/dashboard") {
+  async function complete(redirectTo = "/dashboard/floor") {
     await api("/api/v1/feature-flags", {
       method: "PUT",
       json: { key: GETTING_STARTED_FLAG, enabled: true },
@@ -109,8 +109,8 @@ export function GettingStartedClient() {
               you are ready, then follow every decision on the strategy mind map.
             </p>
           </div>
-          <Link className="btn btn-ghost" href="/dashboard">
-            Skip to dashboard
+          <Link className="btn btn-ghost" href="/dashboard/floor">
+            Skip to Floor
           </Link>
         </div>
 
@@ -264,26 +264,30 @@ export function GettingStartedClient() {
           {step.id === "decision_chain" ? (
             <>
               <p>
-                Start the paper bot, then open the <strong>strategy mind map</strong> — the same Market → Features →
-                Signal → Policy → Fill chain you will use in sandbox and live.
+                Start the paper bot, then land on the <strong>Trading Floor</strong>. Hire a{" "}
+                <strong>Basic strategy</strong> quant if you need one, open its live desk for the tape, and use the
+                decision chain when you want Market → Signal → Fill detail.
               </p>
               <div className="row">
                 <button className="btn" type="button" disabled={botBusy} onClick={() => void startPaperBot()}>
                   Start paper bot
                 </button>
+                <Link className="btn btn-ghost" href="/dashboard/floor">
+                  Trading Floor →
+                </Link>
                 <Link className="btn btn-ghost" href="/dashboard/mind-map">
-                  Strategy mind map →
+                  Decision chain →
                 </Link>
                 <Link className="btn btn-ghost" href="/dashboard/connect/webull">
-                  Full Connect Webull wizard →
+                  Connect Webull →
                 </Link>
               </div>
               <ul className="muted" style={{ paddingLeft: "1.1rem" }}>
                 <li>
-                  Mind map → <strong>Run one tick now</strong> for an immediate decision chain.
+                  Floor → <strong>Hire Basic strategy</strong> for the novice first quant.
                 </li>
                 <li>
-                  Dashboard → <strong>Test buy BTC/USDT ($250)</strong> for an immediate paper fill.
+                  Desk → trade tape; mind map → <strong>Run one tick now</strong> for an immediate decision chain.
                 </li>
                 <li>
                   When Webull sandbox keys are validated, stay on paper or move to shadow before any live mode.
@@ -313,10 +317,10 @@ export function GettingStartedClient() {
                     type="button"
                     onClick={() => void complete("/dashboard/mind-map")}
                   >
-                    Done · open mind map
+                    Done · decision chain
                   </button>
-                  <button className="btn" type="button" onClick={() => void complete("/dashboard")}>
-                    Done · dashboard
+                  <button className="btn" type="button" onClick={() => void complete("/dashboard/floor")}>
+                    Done · Hire on Floor
                   </button>
                 </>
               )}

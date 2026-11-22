@@ -16,9 +16,9 @@ type Workspace = {
 };
 
 const SURFACE_BLURBS: Record<(typeof DASHBOARD_PRIMARY_NAV)[number]["href"], string> = {
-  "/dashboard/agents": "Collection grid — create, activate, and tune strategy bots.",
+  "/dashboard/floor": "Live trading floor — Hire, Modify, Fire quants.",
+  "/dashboard/legacies": "Wall of Legacies — retired quants (recoverable).",
   "/dashboard/arena": "Mode-honest leaderboards by hit-rate and profit volume.",
-  "/dashboard/mind-map": "Live decision chain — follow every tick from market to fill.",
   "/dashboard/connect/webull": "Broker onboarding — risk, budget, market data, Webull.",
 };
 
