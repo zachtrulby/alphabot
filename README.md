@@ -1,91 +1,110 @@
 # Alphabot
 
-**Create agents. Rank them honestly. Follow every decision on a live mind map — and trade only when you opt in, in a brokerage account you already own.**
+**Ticker House** — a virtual firm HQ where you manage algorithmic trading quants on a live floor, clear HR as Board President, and only send real orders when you opt in through a brokerage account you already own.
 
-Alphabot is a V2 algorithmic trading workspace: **gamified Agents / Arena**, an observable **strategy mind map**, and **Connect** (Webull) for broker onboarding. Money stays with the broker. Alphabot holds encrypted App Key / App Secret, respects a budget you set, and never withdraws funds.
+Alphabot is a paper-first algorithmic trading workspace. Money stays with the broker. Alphabot holds encrypted App Key / App Secret, respects a budget you set, and never withdraws funds.
 
-> **Status on `main`.** Agents collection, Arena leaderboards, V2 mind map UX, Connect Webull / Getting Started onboarding, paper trading, and the full safety pipeline are implemented and tested against mock broker + mock quotes. Real Webull sandbox/live still needs API keys from [Webull’s developer portal](https://developer.webull.com/). Not investment advice — software for your own account.
+> **Status on `main` (Phases 0–7).** Campus map, Trading Floor / Live Desk, Manager’s Office, Boardroom, Wall of Legacies, concurrent quants (≤20), Arena, Connect Webull, Getting Started, mind-map forensics, beta feedback inbox, and the full safety pipeline ship against mock broker + mock quotes. Real Webull sandbox/live still needs API keys from [Webull’s developer portal](https://developer.webull.com/). Not investment advice — software for your own account.
 
 ---
 
 ## Table of contents
 
-1. [Why Alphabot](#why-alphabot)
-2. [Features](#features)
-3. [Modes & safety](#modes--safety)
-4. [Quick start](#quick-start)
-5. [Usage overview](#usage-overview)
+1. [What it is](#what-it-is)
+2. [Value prop](#value-prop)
+3. [How to use the app](#how-to-use-the-app)
+4. [Get started](#get-started)
+5. [Modes & safety](#modes--safety)
 6. [Path to live](#path-to-live)
-7. [Roadmap](#roadmap)
-8. [Layout](#layout)
-9. [Development](#development)
+7. [Layout & development](#layout--development)
+8. [Docs that still apply](#docs-that-still-apply)
 
 ---
 
-## Why Alphabot
+## What it is
 
-| You want… | Alphabot gives you… |
+Alphabot is a **sim trading firm** you operate from **Ticker House**: a kitschy HQ map into rooms where virtual bot pilots (quants) run rules-based strategies. You hire and manage them on paper, then graduate the same policy engine toward live brokerage execution when you choose.
+
+Primary product home after sign-in is **Campus** (`/dashboard` → `/dashboard/campus`), not a collection hub or ops dashboard.
+
+---
+
+## Value prop
+
+Play the **quantitative analytics trading manager** in paper mode: hire strategy quants, watch desks, and learn the firm’s rhythm without risking capital.
+
+Switch to **live mode** to run the gambit of the trading floor as **floor manager** — executing your own algorithmic strategies as virtual bot pilots you manage — under kill switch, budget, and live-beta gates, in a brokerage account you already own.
+
+You are also **Board President**: the steering board owns trading decisions; you alone clear Hire / Modify / Fire.
+
+---
+
+## How to use the app
+
+### Campus map (home)
+
+Authenticated home is the **Ticker House** campus map. Click brass plaques to enter:
+
+| Room | Route | Job |
+|---|---|---|
+| **Trading Floor** | `/dashboard/floor` | Running quants · Hire / Modify / Fire · open a Live Desk |
+| **Live Desk** | `/dashboard/floor/[id]` | One quant’s chart, tape, PnL, and Why → mind map |
+| **Manager’s Office** | `/dashboard/floor/office` | Reports to the board · hiring candidates |
+| **Boardroom** | `/dashboard/committee` | Steering Committee · trading evals · HR proposals |
+| **Wall of Legacies** | `/dashboard/legacies` | Soft-archived (Fired) quants — recoverable |
+
+Primary chrome: **Campus · Floor · Boardroom · Legacies · Arena · Connect**. Mind map is a desk forensic deep link, not a primary nav peer.
+
+### Hire / Modify / Fire
+
+| Verb | Meaning |
 |---|---|
-| Bots you can **trust enough to leave running** | Kill switch, loss limit, settled-cash rules, live-beta gate |
-| To **see why** a tick bought, sold, or held | Strategy mind map: quote → features → signal → policy → fill |
-| To **collect & compete** with strategy bots | Agents collection + Arena boards by hit-rate and profit **per mode** |
-| Paper first, live later | Default `$100k` paper portfolio; sandbox → shadow → live checklist |
-| Your keys, your custody | Webull stays custodian; budget and bot book stay separate from other holdings |
+| **Hire** | Create (and optionally arm) a quant from preset, blank, or clone |
+| **Modify** | Change contract — symbols, risk dials, publish/activate a version |
+| **Fire** | Stop trading and soft-archive to the Wall of Legacies (recoverable) |
 
----
+**President** may Hire / Modify / Fire directly from Floor or Desk at any time. The **board** may only **propose** HR; Fire proposals need a written rationale. You clear or reject before anything executes. Trading decisions (entries, sizing within policy) are board-owned and do not need President consensus.
 
-## Features
+**Concurrent ceiling:** up to **20** quants trading at once. Start / Hire paths block at the cap with clear UX.
 
-### On `main` today
+### Supporting surfaces
 
-| Feature | What you get |
+| Surface | Job |
 |---|---|
-| **Campus (Ticker House)** | Authenticated home at `/dashboard/campus` — click zones into Floor, Manager’s Office, Boardroom, Legacies |
-| **Trading Floor / Live Desk** | Hire / Modify / Fire quants; desk has chart, tape, PnL, and forensic Why → mind-map |
-| **Boardroom / Office / Legacies** | Steering Committee (President HR locks), Manager’s Office reports/candidates, soft-archived quants |
-| **Arena** | Mode-honest leaderboards at `/dashboard/arena` — hit-rate and profit volume per backtest / shadow / paper / live |
-| **Connect Webull** | Risk questionnaire → budget / loss limit → market data → broker validate + test order → equity presets → go-live checklist |
-| **Getting Started** | First-run walkthrough after register (`/dashboard/getting-started`) — paper path + sandbox key entry → Campus / Floor |
-| **Paper trading** | Simulated portfolio fills against quotes. No broker keys required. Ops walkthrough: [`docs/quick-start-paper-trading.md`](docs/quick-start-paper-trading.md) |
-| **Trading modes** | Paper → Shadow → Live (limited) → Live (full), with the same policy engine throughout |
-| **Market data** | Free real-time IEX bid/ask via Alpaca or Tiingo; Finnhub as freshness check; mock feed for demos |
-| **Operator live gate** | `npm run live-beta -- enable\|disable` — live modes stay off until an operator enables the workspace |
+| **Arena** | Mode-honest leaderboards (hit-rate / profit volume per paper · shadow · live · …) |
+| **Connect** | Webull wizard — risk, budget, market data, validate + test order, go-live checklist |
+| **Mind map** | Forensic decision chain (Market → … → Fill); open from a Live Desk |
+| **Getting Started** | First-run walkthrough after register (not primary nav) |
+| **Beta feedback** | In-app form + President inbox (`/dashboard/feedback`) |
 
-### Coming next
+### Deprecated redirects
 
-- **Mind map canvas (V2.1)** — React Flow cards + causal edges, live stream, reasoning drawer ([`docs/V2_PLAN.md`](docs/V2_PLAN.md))
-- **Paper autonomy + performance cards (V2.2)** — budget-enforced paper loop on the map
-- **Trading visualizations** — price charts with orders, bot equity curves, feed-quality over time
+Old Agents / legacy URLs still resolve so bookmarks don’t break:
 
----
-
-## Modes & safety
-
-A workspace is always in one mode. Live modes stay off until the checklist passes **and** an operator enables live beta.
-
-| Mode | Behavior |
+| Old URL | Redirects to |
 |---|---|
-| **Paper** | Fills in a simulated portfolio. Default after register. |
-| **Shadow** | Real broker + real quotes; full decision trail; **sends nothing**. |
-| **Live, limited** | Limit orders inside your budget — what Connect offers first. |
-| **Live, full** | Same gates; prefer limited until you’ve read live mind-map cards. |
+| `/dashboard/agents` | Trading Floor |
+| `/dashboard/agents/[id]` | Live Desk |
+| `/dashboard/legacy` | Campus |
 
-**Before any order leaves the bot**
+### V1 soft-deprecated HTTP APIs
 
-- Kill switch stops the bot and cancels its open orders (does not sell positions)
-- Your loss limit (recommended from questionnaire + strategy bad day)
-- Settled cash only · no shorting · bot sells only what it bought
-- No new buys in the last 15 minutes of the US cash session
-- Stale quote (>2s) or wide spread (>30 bps) → no price
-- Submit timeout → lookup by id, never blind resend
+Still callable for clients / MCP / scripts. Responses include `Deprecation`, `Sunset`, and `X-Alphabot-API-Status: v1-deprecated` (via `v1DeprecatedJson`). Prefer Campus / Floor / Desk / Arena / `broker/connections` instead.
 
-Arena ranks never mix modes. Past hit-rate and profit do not guarantee future results.
+- `GET /api/v1/paper-portfolio`
+- `GET /api/v1/simulation-runs`
+- `GET/POST /api/v1/order-intents`
+- `POST /api/v1/ohlcv/seed`
+- `POST /api/v1/backtest`
+- `GET/POST /api/v1/venues` (+ `venues/[id]/validate`)
+- `GET/POST /api/v1/sentiment`
+- `GET /api/v1/broker/state`
 
 ---
 
-## Quick start
+## Get started
 
-### 1. Boot the stack
+### 1. Boot with Docker
 
 You need Docker (Postgres, Redis, web, worker, Python broker sidecar).
 
@@ -103,7 +122,7 @@ npm run docker:up
 # If port 3000 is taken: WEB_PORT=3001 npm run docker:up  (and match NEXTAUTH_URL)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) → **Register**. You land on **Getting Started**, then the V2 dashboard hub (`/dashboard`) with **Agents**, **Arena**, **Mind map**, and **Connect**.
+Open [http://localhost:3000](http://localhost:3000) → **Register**.
 
 | Command | Purpose |
 |---|---|
@@ -120,63 +139,49 @@ Worker logs should include: `listening on queues: ingestion, backtest, execution
 
 </details>
 
-### 2. Paper trading (no keys)
+### 2. Register → Getting Started → Campus
 
-Arm the bot, watch fills, follow mind-map cards:
+1. **Register** → land on **Getting Started** (`/dashboard/getting-started`).
+2. Finish or skip to **Campus**.
+3. Enter the **Trading Floor** → **Hire Basic strategy** (novice first quant).
+4. Stay on **paper** first — default ~`$100k` simulated portfolio; no broker keys required.
+5. Open the quant’s **Live Desk** for chart + tape; use **Why** / mind map when you want the decision chain.
 
-→ **[`docs/quick-start-paper-trading.md`](docs/quick-start-paper-trading.md)**
+Ops detail for paper fills, alerts, and portfolio windows: [`docs/quick-start-paper-trading.md`](docs/quick-start-paper-trading.md).
 
-Cheat sheet: Connect **Go live** → Paper → **Start bot** · Mind map → **Run one tick now** · Agents → activate a preset.
+### 3. Keys live in the UI (toward live)
 
-### 3. External API accounts (toward live)
+Paste Webull App Key / App Secret and market-data tokens in **Getting Started** or **Connect** — **not** in `.env`. They are encrypted per workspace with `ENCRYPTION_KEY`.
 
-Paste keys in the **UI** (Getting Started or Connect Webull) — not in `.env`. They are encrypted per workspace with `ENCRYPTION_KEY`.
+**Webull (broker):** developer portal → sandbox / paper OpenAPI → create app → paste keys in Alphabot → approve login if prompted → pick a **cash** account → **Validate + test order**. Waiting on approval? Use **Mock broker**.
 
-#### Webull (broker)
-
-1. Create / sign in to a Webull account (cash account for live later).
-2. Open the [developer portal](https://developer.webull.com/) → **Developer Tool → OpenAPI Management**.
-3. Apply for **sandbox / paper trading** API access (review often ~1–2 business days).
-4. Create an app; copy **App Key** and **App Secret**.
-5. In Alphabot: Getting Started → paste keys → approve login in the Webull app if prompted → pick a **cash** account → **Validate + test order** (place far-below-market limit, then cancel).
-
-Sandbox host: `api.sandbox.webull.com`. Live keys stay locked until that sandbox test passes and live beta is enabled.
-
-Waiting on approval? Use **Mock broker** to walk validate + test order end-to-end.
-
-#### Market data (quotes)
-
-Limit prices come from a free real-time feed — not a paid Webull quote plan.
-
-| Vendor | Role |
-|---|---|
-| **Alpaca** (key id + secret) or **Tiingo** (token) | IEX bid/ask used to price limits |
-| **Finnhub** (token) | Trades only — freshness check, never pricing |
-| **Mock** | Instant demos; swap out before trusting fills |
-
-Connect under Getting Started (mock one-click) or **Connect → Market data**.
+**Market data (quotes):** Alpaca or Tiingo for IEX bid/ask pricing; Finnhub trades for freshness only; **Mock** for demos. Limit prices do not use a paid Webull quote plan.
 
 ---
 
-## Usage overview
+## Modes & safety
 
-Primary product IA after sign-in (`/dashboard` → Campus):
+A workspace is always in one mode. Live modes stay off until the Connect checklist passes **and** an operator enables live beta.
 
-| Surface | Job |
+| Mode | Behavior |
 |---|---|
-| **Campus** | Ticker House HQ map — enter Floor / Office / Boardroom / Legacies |
-| **Floor + Desk** | Live quants; Hire / Modify / Fire; desk chart + tape + Why |
-| **Boardroom / Office** | Committee trading + HR proposals; Manager reports & candidates |
-| **Arena** | Rankings by hit-rate and profit volume (per mode) |
-| **Connect** | Broker / market-data onboarding (Webull wizard) |
+| **Paper** | Fills in a simulated portfolio. Default after register. |
+| **Shadow** | Real broker + real quotes; full decision trail; **sends nothing**. |
+| **Live, limited** | Limit orders inside your budget — what Connect offers first. |
+| **Live, full** | Same gates; prefer limited until you’ve read live desk / mind-map cards. |
 
-**Getting Started** remains the first-run walkthrough (not primary nav). Deprecated redirects: `/dashboard/agents` → Floor, `/dashboard/agents/[id]` → Desk, `/dashboard/legacy` → Campus. Mind-map is a desk forensic deep link, not primary nav.
+**Before any order leaves a quant**
 
-**V1 soft-deprecated HTTP APIs** (still callable; responses include `Deprecation` / `Sunset` / `X-Alphabot-API-Status: v1-deprecated`): `paper-portfolio`, `simulation-runs`, `order-intents`, `ohlcv/seed`, `backtest`, `venues` (+ validate), `sentiment`, `broker/state`. Prefer Campus / Floor / Desk / Arena / `broker/connections` instead.
+- Kill switch stops trading quants and cancels their open orders (does not sell positions)
+- Your loss limit (recommended from questionnaire + strategy bad day)
+- Settled cash only · no shorting · bot sells only what it bought
+- No new buys in the last 15 minutes of the US cash session
+- Stale quote (>2s) or wide spread (>30 bps) → no price
+- Submit timeout → lookup by id, never blind resend
 
-**Scheduler:** ~every 15 minutes while the bot is started (paper also ticks when the market is closed). Reconcile ~every 30 seconds when the market is open or an order is working.
+Arena ranks never mix modes. Past hit-rate and profit do not guarantee future results.
 
-Design notes: [`docs/V2_PLAN.md`](docs/V2_PLAN.md) · [`docs/gamified-agents-architecture.md`](docs/gamified-agents-architecture.md) · [`docs/WEBULL_PLAN.md`](docs/WEBULL_PLAN.md).
+**Scheduler:** ~every 15 minutes while quants are started (paper also ticks when the market is closed). Reconcile ~every 30 seconds when the market is open or an order is working.
 
 ---
 
@@ -186,49 +191,26 @@ Don’t skip stages — each unlocks a stronger kind of order.
 
 | Stage | Goal |
 |---|---|
-| **1. Paper** | Campus → Floor Hire + desk tape ([paper quick start](docs/quick-start-paper-trading.md)) |
-| **2. Mock Connect** | Questionnaire, budget, mock feed/broker, validate + test order, activate an agent |
+| **1. Paper** | Campus → Floor → Hire Basic strategy → desk tape ([paper quick start](docs/quick-start-paper-trading.md)) |
+| **2. Mock Connect** | Questionnaire, budget, mock feed/broker, validate + test order |
 | **3. Webull sandbox** | Real sandbox keys + real IEX feed; stay on paper or move to **shadow** for ≥1 session |
 | **4. Shadow (multi-session)** | Full pipeline on your account data; no orders. Novices also wait 7 days after sandbox test |
-| **5. Live, small** | `live-beta enable` → live Webull key → green checklist → **Live (limited)** → watch broker panel; practice kill switch |
+| **5. Live, small** | `live-beta enable` → live Webull key → green checklist → **Live (limited)** → practice kill switch |
 
 Raise budget, **Live (full)**, or fractional shares only after you’ve read that stage’s cards.
 
 ---
 
-## Roadmap
-
-V2 delivery phases live in [`docs/V2_PLAN.md`](docs/V2_PLAN.md). Near-term product UI:
-
-| Horizon | Focus |
-|---|---|
-| **Next** | Mind map canvas (React Flow), live stream, reasoning drawer |
-| **Then** | Budget-enforced paper autonomy + performance cards on the map |
-| **Later** | Live limited CEX path with reconciliation; optional MC/regime branch edges |
-
-Scoring contracts: [`docs/gamified-agents-architecture.md`](docs/gamified-agents-architecture.md) · [`docs/performance-scoring.md`](docs/performance-scoring.md).
-
----
-
-## Layout
+## Layout & development
 
 | Path | Role |
 |---|---|
-| `apps/web` | Next.js: V2 dashboard (Agents, Arena, mind map, Connect), Getting Started, HTTP API |
+| `apps/web` | Next.js: Campus, Floor, Desk, Office, Boardroom, Legacies, Arena, Connect, Getting Started, HTTP API |
 | `apps/worker` | Signal, execution, reconcile, scheduler; `src/cli/live-beta.ts` |
-| `packages/core-domain` | Policy, risk profile, strategy presets, market clock, gamified-agent metric contracts |
+| `packages/core-domain` | Policy, risk profile, strategy presets, market clock, metric contracts |
 | `packages/quant` | Limit pricing, fill estimate, sizing, Monte Carlo, scoring helpers |
 | `packages/venues` | Broker / market-data ports, mocks, sidecar client |
 | `services/broker-sidecar` | Python Webull SDK wrapper (internal Docker network only) |
-| `docs/quick-start-paper-trading.md` | Paper-mode ops: start bot, fills, alerts/logs, portfolio windows |
-| `docs/gamified-agents-architecture.md` | Agent versions, mode-scoped hit-rate/profit, scoring, and leaderboard API contracts |
-| `docs/performance-scoring.md` | Hit-rate / profitUsd / profitVolumeUsd / composite score writers across modes |
-| `docs/WEBULL_PLAN.md` | Broker design + rollout stages |
-| `docs/V2_PLAN.md` | Mind-map / autonomous-trading plan |
-
----
-
-## Development
 
 ```bash
 npm test          # unit tests; worker suite skips live Postgres unless E2E_DATABASE_URL is set
@@ -237,6 +219,20 @@ npm run build
 
 `E2E_DATABASE_URL=postgresql://alphabot:alphabot@127.0.0.1:5432/alphabot npm test -w worker` runs the pipeline against Postgres (sizing, fills, re-pricing, kill switch, live gate). Sidecar tests live under `services/broker-sidecar`.
 
-`npm run mcp` starts a stdio MCP server (`list_venues`, `get_portfolio_state`, `run_backtest`, `propose_order_intent`, `fetch_sentiment_snapshot`, `explain_last_decision`). Needs `ALPHABOT_WORKSPACE_ID` (and `ALPHABOT_MCP_TOKEN` if set). Order proposals still pass the worker policy check.
+`npm run mcp` starts a stdio MCP server for venue / portfolio / backtest / order-intent helpers. Needs `ALPHABOT_WORKSPACE_ID` (and `ALPHABOT_MCP_TOKEN` if set). Order proposals still pass the worker policy check.
 
-**Known limits:** sidecar polls order status (no Webull order stream yet). A hosted multi-user product would need Webull’s partner program and a fresh read of each data vendor’s terms. Per-workspace keys, adapters, and the live gate already match that shape.
+**Known limits:** sidecar polls order status (no Webull order stream yet). A hosted multi-user product would need Webull’s partner program and a fresh read of each data vendor’s terms.
+
+---
+
+## Docs that still apply
+
+| Doc | Scope |
+|---|---|
+| [`docs/quick-start-paper-trading.md`](docs/quick-start-paper-trading.md) | Paper-mode ops: start bot, fills, alerts/logs, portfolio windows |
+| [`docs/WEBULL_PLAN.md`](docs/WEBULL_PLAN.md) | Broker design + rollout stages |
+| [`docs/gamified-agents-architecture.md`](docs/gamified-agents-architecture.md) | Quant versions, mode-scoped hit-rate/profit, scoring, leaderboard contracts |
+| [`docs/performance-scoring.md`](docs/performance-scoring.md) | Hit-rate / profitUsd / profitVolumeUsd / composite score writers |
+| [`docs/V2_PLAN.md`](docs/V2_PLAN.md) | Mind-map / autonomous-trading engineering notes (supporting surface) |
+
+Product IA for Ticker House (Campus → rooms, HR locks, ≤20 concurrent) lives in the project plan store separately from this repo; treat this README as the shipped usage guide for Phases 0–7 on `main`.
