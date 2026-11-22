@@ -231,6 +231,7 @@ model Agent {
   tradeOutcomes     AgentTradeOutcome[]
   shadowOpenLots    ShadowOpenLot[]
   strategyProfile   StrategyProfile?
+  botInstances      BotInstance[]
   botRuns           BotRun[]
   createdAt         DateTime               @default(now())
   updatedAt         DateTime               @updatedAt
@@ -351,6 +352,9 @@ model BotInstance {
   id                String        @id @default(cuid())
   workspaceId       String
   workspace         Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Phase 2: one runnable instance per quant (Agent). Null only for legacy rows.
+  agentId           String?
+  agent             Agent?        @relation(fields: [agentId], references: [id], onDelete: SetNull)
   strategyProfileId String?
   agentVersionId    String?
   agentVersion      AgentVersion? @relation(fields: [agentVersionId], references: [id], onDelete: SetNull)
@@ -360,7 +364,9 @@ model BotInstance {
   botRuns           BotRun[]
   mindMapCards      MindMapCard[]
 
+  @@unique([agentId])
   @@index([workspaceId])
+  @@index([workspaceId, status])
   @@index([agentVersionId])
 }
 

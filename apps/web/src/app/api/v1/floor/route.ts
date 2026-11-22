@@ -1,0 +1,102 @@
+import { auth } from "@/auth";
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
+import { getWorkspaceForUser } from "@/lib/workspace";
+import {
+  isGamifiedAgentsEnabled,
+  lazyBackfillAgentsFromProfiles,
+  serializeSnapshot,
+  serializeVersion,
+} from "@/lib/agents";
+import { MAX_CONCURRENT_QUANTS, countRunningBots } from "@/lib/concurrent-bots";
+
+/** Floor aggregate: quants + per-card runtime, tape peek, spark. */
+export async function GET() {
+  const session = await auth();
+  if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const ws = await getWorkspaceForUser(session.user.id);
+  if (!(await isGamifiedAgentsEnabled(ws.id))) {
+    return NextResponse.json({ error: "Feature disabled" }, { status: 404 });
+  }
+
+  await lazyBackfillAgentsFromProfiles(ws.id);
+
+  const [agents, bots, runningCount] = await Promise.all([
+    prisma.agent.findMany({
+      where: { workspaceId: ws.id, archivedAt: null },
+      orderBy: { updatedAt: "desc" },
+      include: {
+        activeVersion: true,
+        strategyProfile: { select: { id: true, isActive: true } },
+        metricSnapshots: { where: { scopeKey: "", window: "30d" } },
+        tradeOutcomes: {
+          orderBy: { resolvedAt: "desc" },
+          take: 12,
+          select: {
+            id: true,
+            symbol: true,
+            side: true,
+            pnlUsd: true,
+            resolvedAt: true,
+            metricMode: true,
+          },
+        },
+      },
+    }),
+    prisma.botInstance.findMany({ where: { workspaceId: ws.id } }),
+    countRunningBots(ws.id),
+  ]);
+
+  const botByAgent = new Map<string, (typeof bots)[number]>();
+  for (const b of bots) {
+    if (b.agentId) botByAgent.set(b.agentId, b);
+  }
+  // Legacy: bind orphan bots via agentVersion → agent
+  for (const b of bots) {
+    if (b.agentId || !b.agentVersionId) continue;
+    const ver = await prisma.agentVersion.findUnique({
+      where: { id: b.agentVersionId },
+      select: { agentId: true },
+    });
+    if (ver && !botByAgent.has(ver.agentId)) botByAgent.set(ver.agentId, b);
+  }
+
+  return NextResponse.json({
+    botMode: ws.botMode,
+    tradingBudgetUsd: ws.tradingBudgetUsd != null ? Number(ws.tradingBudgetUsd) : null,
+    runningCount,
+    maxConcurrent: MAX_CONCURRENT_QUANTS,
+    agents: agents.map((a) => {
+      const bot = botByAgent.get(a.id) ?? null;
+      const peek = a.tradeOutcomes.slice(0, 3).map((o) => ({
+        id: o.id,
+        symbol: o.symbol,
+        side: o.side,
+        pnlUsd: Number(o.pnlUsd),
+        resolvedAt: o.resolvedAt.toISOString(),
+        metricMode: o.metricMode,
+      }));
+      const spark = a.tradeOutcomes
+        .slice()
+        .reverse()
+        .map((o) => Number(o.pnlUsd));
+      return {
+        id: a.id,
+        slug: a.slug,
+        displayName: a.displayName,
+        origin: a.origin,
+        activeVersion: a.activeVersion ? serializeVersion(a.activeVersion) : null,
+        strategyProfileId: a.strategyProfile?.id ?? null,
+        /** Armed: profile marked active / ready to trade. */
+        isActive: Boolean(a.strategyProfile?.isActive),
+        botStatus: (bot?.status === "running" ? "running" : "stopped") as "running" | "stopped",
+        botInstanceId: bot?.id ?? null,
+        metrics: a.metricSnapshots.map(serializeSnapshot),
+        tapePeek: peek,
+        spark,
+        createdAt: a.createdAt.toISOString(),
+        updatedAt: a.updatedAt.toISOString(),
+      };
+    }),
+  });
+}

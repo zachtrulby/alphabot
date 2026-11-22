@@ -24,13 +24,36 @@ export async function processSignalTick(prisma: PrismaClient, executionQueue: Qu
   if (!ws) return { skipped: "no_workspace" };
   const user = await prisma.user.findUnique({ where: { id: ws.userId } });
   const mode = ws.botMode as BotMode;
-  const profileRow = await prisma.strategyProfile.findFirst({ where: { workspaceId: ws.id, isActive: true } });
 
-  const { resolveActiveAgent } = await import("./lib/agent-metrics.js");
-  const agentRef = profileRow
-    ? await resolveActiveAgent(prisma, ws.id)
+  // Phase 2: prefer the BotInstance's bound profile/agent (concurrent quants).
+  let boundBot =
+    input.botInstanceId != null
+      ? await prisma.botInstance.findFirst({
+          where: { id: input.botInstanceId, workspaceId: ws.id },
+        })
+      : null;
+
+  let profileRow = boundBot?.strategyProfileId
+    ? await prisma.strategyProfile.findFirst({
+        where: { id: boundBot.strategyProfileId, workspaceId: ws.id },
+      })
     : null;
-  const botInstanceId = await ensureBotInstance(prisma, ws.id, input.botInstanceId ?? null, agentRef);
+
+  const { resolveActiveAgent, ensureAgentForProfile } = await import("./lib/agent-metrics.js");
+  let agentRef: { agentId: string; agentVersionId: string } | null = null;
+  if (boundBot?.agentId && boundBot.agentVersionId) {
+    agentRef = { agentId: boundBot.agentId, agentVersionId: boundBot.agentVersionId };
+  } else if (boundBot?.agentVersionId) {
+    const ver = await prisma.agentVersion.findUnique({ where: { id: boundBot.agentVersionId } });
+    if (ver) agentRef = { agentId: ver.agentId, agentVersionId: ver.id };
+  } else if (profileRow) {
+    agentRef = await ensureAgentForProfile(prisma, ws.id, profileRow.id);
+  } else {
+    profileRow = await prisma.strategyProfile.findFirst({ where: { workspaceId: ws.id, isActive: true } });
+    agentRef = profileRow ? await resolveActiveAgent(prisma, ws.id) : null;
+  }
+
+  const botInstanceId = await ensureBotInstance(prisma, ws.id, boundBot?.id ?? input.botInstanceId ?? null, agentRef);
 
   if (!profileRow) {
     const chain = await CardChain.start(prisma, {
@@ -279,6 +302,7 @@ async function ensureBotInstance(
   }
   const bind = agentRef
     ? {
+        agentId: agentRef.agentId,
         agentVersionId: agentRef.agentVersionId,
         ...(strategyProfileId ? { strategyProfileId } : {}),
       }
@@ -288,9 +312,23 @@ async function ensureBotInstance(
     if (bind) await prisma.botInstance.update({ where: { id: botInstanceId }, data: bind });
     return botInstanceId;
   }
+
+  if (agentRef) {
+    const byAgent = await prisma.botInstance.findFirst({
+      where: { workspaceId, agentId: agentRef.agentId },
+    });
+    if (byAgent) {
+      if (bind) await prisma.botInstance.update({ where: { id: byAgent.id }, data: bind });
+      return byAgent.id;
+    }
+  }
+
   const existing = await prisma.botInstance.findFirst({ where: { workspaceId }, orderBy: { createdAt: "asc" } });
-  if (existing) {
-    if (bind) await prisma.botInstance.update({ where: { id: existing.id }, data: bind });
+  if (existing && !agentRef) {
+    return existing.id;
+  }
+  if (existing && !existing.agentId && bind) {
+    await prisma.botInstance.update({ where: { id: existing.id }, data: bind });
     return existing.id;
   }
   return (

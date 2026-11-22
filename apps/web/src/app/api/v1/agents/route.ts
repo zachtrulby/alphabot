@@ -29,35 +29,50 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const archivedOnly = url.searchParams.get("archived") === "1" || url.searchParams.get("archived") === "true";
 
-  const agents = await prisma.agent.findMany({
-    where: {
-      workspaceId: ws.id,
-      archivedAt: archivedOnly ? { not: null } : null,
-    },
-    orderBy: archivedOnly ? { archivedAt: "desc" } : { updatedAt: "desc" },
-    include: {
-      activeVersion: true,
-      strategyProfile: { select: { id: true, isActive: true } },
-      metricSnapshots: {
-        where: { scopeKey: "", window: "30d" },
+  const [agents, bots] = await Promise.all([
+    prisma.agent.findMany({
+      where: {
+        workspaceId: ws.id,
+        archivedAt: archivedOnly ? { not: null } : null,
       },
-    },
-  });
+      orderBy: archivedOnly ? { archivedAt: "desc" } : { updatedAt: "desc" },
+      include: {
+        activeVersion: true,
+        strategyProfile: { select: { id: true, isActive: true } },
+        metricSnapshots: {
+          where: { scopeKey: "", window: "30d" },
+        },
+      },
+    }),
+    archivedOnly
+      ? Promise.resolve([])
+      : prisma.botInstance.findMany({ where: { workspaceId: ws.id } }),
+  ]);
+
+  const botByAgent = new Map<string, (typeof bots)[number]>();
+  for (const b of bots) {
+    if (b.agentId) botByAgent.set(b.agentId, b);
+  }
 
   return NextResponse.json({
-    agents: agents.map((a) => ({
-      id: a.id,
-      slug: a.slug,
-      displayName: a.displayName,
-      origin: a.origin,
-      archivedAt: a.archivedAt?.toISOString() ?? null,
-      activeVersion: a.activeVersion ? serializeVersion(a.activeVersion) : null,
-      strategyProfileId: a.strategyProfile?.id ?? null,
-      isActive: Boolean(a.strategyProfile?.isActive),
-      metrics: a.metricSnapshots.map(serializeSnapshot),
-      createdAt: a.createdAt.toISOString(),
-      updatedAt: a.updatedAt.toISOString(),
-    })),
+    agents: agents.map((a) => {
+      const bot = botByAgent.get(a.id);
+      return {
+        id: a.id,
+        slug: a.slug,
+        displayName: a.displayName,
+        origin: a.origin,
+        archivedAt: a.archivedAt?.toISOString() ?? null,
+        activeVersion: a.activeVersion ? serializeVersion(a.activeVersion) : null,
+        strategyProfileId: a.strategyProfile?.id ?? null,
+        isActive: Boolean(a.strategyProfile?.isActive),
+        botStatus: (bot?.status === "running" ? "running" : "stopped") as "running" | "stopped",
+        botInstanceId: bot?.id ?? null,
+        metrics: a.metricSnapshots.map(serializeSnapshot),
+        createdAt: a.createdAt.toISOString(),
+        updatedAt: a.updatedAt.toISOString(),
+      };
+    }),
   });
 }
 

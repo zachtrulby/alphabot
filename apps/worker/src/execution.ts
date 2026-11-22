@@ -60,12 +60,21 @@ export async function processExecution(prisma: PrismaClient, job: ExecutionJob) 
   if (!ws) return { skipped: "no_workspace" };
   const user = await prisma.user.findUnique({ where: { id: ws.userId } });
   const { resolveActiveAgent } = await import("./lib/agent-metrics.js");
-  const agentRef = await resolveActiveAgent(prisma, ws.id);
+  const priorRun = intent.botRunId
+    ? await prisma.botRun.findFirst({
+        where: { id: intent.botRunId, workspaceId: ws.id },
+        select: { agentId: true, agentVersionId: true, botInstanceId: true },
+      })
+    : null;
+  let agentRef =
+    priorRun?.agentId && priorRun.agentVersionId
+      ? { agentId: priorRun.agentId, agentVersionId: priorRun.agentVersionId }
+      : await resolveActiveAgent(prisma, ws.id);
   const chain =
     (intent.botRunId ? await CardChain.resume(prisma, intent.botRunId) : null) ??
     (await CardChain.start(prisma, {
       workspaceId: ws.id,
-      botInstanceId: null,
+      botInstanceId: priorRun?.botInstanceId ?? null,
       symbol: intent.symbol,
       agentId: agentRef?.agentId,
       agentVersionId: agentRef?.agentVersionId,
@@ -89,7 +98,15 @@ export async function processExecution(prisma: PrismaClient, job: ExecutionJob) 
     return { rejected: code };
   };
 
-  const profileRow = await prisma.strategyProfile.findFirst({ where: { workspaceId: ws.id, isActive: true } });
+  let profileRow =
+    agentRef?.agentId != null
+      ? await prisma.strategyProfile.findFirst({
+          where: { workspaceId: ws.id, agentId: agentRef.agentId },
+        })
+      : null;
+  if (!profileRow) {
+    profileRow = await prisma.strategyProfile.findFirst({ where: { workspaceId: ws.id, isActive: true } });
+  }
   if (!profileRow) return reject("NO_ACTIVE_PROFILE", "No active strategy", "Activate a strategy profile first.");
   const profile = strategyProfileSchema.parse(profileRow.configJson);
   const mode = ws.botMode as BotMode;

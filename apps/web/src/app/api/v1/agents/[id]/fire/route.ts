@@ -14,7 +14,7 @@ const bodySchema = z.object({
 
 /**
  * Fire = soft archive onto Wall of Legacies.
- * Stops the workspace bot when this quant is the active runner; recoverable via restore.
+ * Stops this quant's BotInstance; recoverable via restore.
  */
 export async function POST(req: Request, ctx: Ctx) {
   const session = await auth();
@@ -53,24 +53,16 @@ export async function POST(req: Request, ctx: Ctx) {
       });
     }
 
-    const bot = await tx.botInstance.findFirst({
-      where: { workspaceId: ws.id },
-      orderBy: { createdAt: "asc" },
+    await tx.botInstance.updateMany({
+      where: {
+        workspaceId: ws.id,
+        OR: [
+          { agentId: id },
+          ...(agent.activeVersionId ? [{ agentVersionId: agent.activeVersionId }] : []),
+        ],
+      },
+      data: { status: "stopped" },
     });
-    if (bot) {
-      const boundToThis =
-        (agent.activeVersionId && bot.agentVersionId === agent.activeVersionId) ||
-        (agent.strategyProfile && bot.strategyProfileId === agent.strategyProfile.id);
-      if (boundToThis || wasActive) {
-        await tx.botInstance.update({
-          where: { id: bot.id },
-          data: {
-            status: "stopped",
-            ...(boundToThis ? { strategyProfileId: null, agentVersionId: null } : {}),
-          },
-        });
-      }
-    }
 
     await tx.agent.update({
       where: { id },
