@@ -2,12 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errText } from "@/lib/api-client";
 import {
-  formatHitRate,
-  formatUsd,
-  metricModeLabel,
   metricModes,
   parseVersionConfig,
   snapshotForMode,
@@ -17,40 +14,49 @@ import {
 } from "@/lib/gamified-agents";
 import { AgentEditorSheet } from "../../gamified/agent-editor-sheet";
 import { DashboardNav } from "../../dashboard-nav";
+import { DecisionStrip } from "../components/decision-strip";
+import { PnlHeader } from "../components/pnl-header";
+import { PriceChart, type ChartBar, type ChartMarker } from "../components/price-chart";
+import { TradeTape, type TapeOutcome } from "../components/trade-tape";
 
 type AgentDetail = AgentSummary & {
   archivedAt?: string | null;
   metrics?: AgentSummary["metrics"];
 };
 
-type Outcome = {
-  id: string;
-  symbol: string;
-  side: string;
-  hit: boolean;
-  pnlUsd: number;
-  notionalUsd: number;
-  resolvedAt: string;
-  metricMode: string;
+type PnlSummary = {
+  totalPnlUsd: number;
+  todayPnlUsd: number;
+  dailyAveragePnlUsd: number;
+  daysWithTrades: number;
+  tradeCount: number;
+  dayBasis: string;
 };
 
 export function DeskClient({ agentId }: { agentId: string }) {
   const router = useRouter();
   const [agent, setAgent] = useState<AgentDetail | null>(null);
   const [mode, setMode] = useState<MetricMode>("paper");
-  const [outcomes, setOutcomes] = useState<Outcome[]>([]);
+  const [modeReady, setModeReady] = useState(false);
+  const [outcomes, setOutcomes] = useState<TapeOutcome[]>([]);
+  const [pnl, setPnl] = useState<PnlSummary | null>(null);
+  const [bars, setBars] = useState<ChartBar[]>([]);
+  const [markers, setMarkers] = useState<ChartMarker[]>([]);
+  const [chartSeeded, setChartSeeded] = useState(false);
+  const [chartLoading, setChartLoading] = useState(false);
+  const [symbol, setSymbol] = useState<string>("");
+  const [timeframe, setTimeframe] = useState<string>("1h");
   const [botRunning, setBotRunning] = useState(false);
   const [tradingBudgetUsd, setTradingBudgetUsd] = useState<number | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const refresh = useCallback(async () => {
-    const [a, w, bot, tape] = await Promise.all([
+  const refreshCore = useCallback(async () => {
+    const [a, w, bot] = await Promise.all([
       api<AgentDetail>(`/api/v1/agents/${agentId}`),
       api<{ botMode: string; tradingBudgetUsd: number | null }>("/api/v1/workspace"),
       api<{ bot: { status?: string } | null }>("/api/v1/bot"),
-      api<{ outcomes: Outcome[] }>(`/api/v1/agents/${agentId}/outcomes?limit=40`),
     ]);
 
     if (a.status === 404) {
@@ -69,27 +75,77 @@ export function DeskClient({ agentId }: { agentId: string }) {
 
     const lane = w.ok ? workspaceLane(w.body.botMode) : "paper";
     setAgent(a.body);
-    setMode(lane);
+    if (w.ok && !modeReady) {
+      setMode(lane);
+      setModeReady(true);
+    }
     setTradingBudgetUsd(
       w.ok && typeof w.body.tradingBudgetUsd === "number" ? w.body.tradingBudgetUsd : null,
     );
     if (bot.ok) setBotRunning(bot.body.bot?.status === "running");
-    if (tape.ok) setOutcomes(tape.body.outcomes ?? []);
+
+    const cfg = parseVersionConfig(a.body.activeVersion?.config);
+    if (cfg?.symbols?.length) {
+      setSymbol((prev) => (prev && cfg.symbols.includes(prev) ? prev : cfg.symbols[0]!));
+      if (cfg.timeframes?.length) {
+        setTimeframe((prev) =>
+          cfg.timeframes.includes(prev as never) ? prev : (cfg.timeframes[0] as string),
+        );
+      }
+    }
     setMsg(null);
-  }, [agentId, router]);
+  }, [agentId, router, modeReady]);
+
+  const refreshChart = useCallback(async () => {
+    if (!symbol) return;
+    setChartLoading(true);
+    const tf = timeframe || "1h";
+    const [ohlcv, marks] = await Promise.all([
+      api<{ bars: ChartBar[]; seeded?: boolean }>(
+        `/api/v1/agents/${agentId}/ohlcv?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(tf)}&limit=120`,
+      ),
+      api<{ markers: ChartMarker[] }>(
+        `/api/v1/agents/${agentId}/chart-markers?symbol=${encodeURIComponent(symbol)}&limit=40`,
+      ),
+    ]);
+    if (ohlcv.ok) {
+      setBars(ohlcv.body.bars ?? []);
+      setChartSeeded(Boolean(ohlcv.body.seeded));
+    }
+    if (marks.ok) setMarkers(marks.body.markers ?? []);
+    setChartLoading(false);
+  }, [agentId, symbol, timeframe]);
 
   useEffect(() => {
-    void refresh();
-    const t = setInterval(() => void refresh(), 12_000);
+    void refreshCore();
+    const t = setInterval(() => void refreshCore(), 20_000);
     return () => clearInterval(t);
-  }, [refresh]);
+  }, [refreshCore]);
+
+  useEffect(() => {
+    void refreshChart();
+    const t = setInterval(() => void refreshChart(), 15_000);
+    return () => clearInterval(t);
+  }, [refreshChart]);
+
+  // Keep pnl summary aligned with selected mode lane.
+  useEffect(() => {
+    void (async () => {
+      const summary = await api<PnlSummary>(
+        `/api/v1/agents/${agentId}/pnl-summary?mode=${encodeURIComponent(mode)}`,
+      );
+      if (summary.ok) setPnl(summary.body);
+      const tape = await api<{ outcomes: TapeOutcome[] }>(
+        `/api/v1/agents/${agentId}/outcomes?mode=${encodeURIComponent(mode)}&limit=40`,
+      );
+      if (tape.ok) setOutcomes(tape.body.outcomes ?? []);
+    })();
+  }, [agentId, mode]);
 
   async function fire() {
     if (!agent) return;
     if (
-      !window.confirm(
-        `Fire “${agent.displayName}”? Moves to Wall of Legacies (recoverable).`,
-      )
+      !window.confirm(`Fire “${agent.displayName}”? Moves to Wall of Legacies (recoverable).`)
     ) {
       return;
     }
@@ -106,6 +162,21 @@ export function DeskClient({ agentId }: { agentId: string }) {
   const config = parseVersionConfig(agent?.activeVersion?.config);
   const live = Boolean(botRunning && agent?.isActive);
   const snap = agent ? snapshotForMode(agent.metrics, mode, "30d") : null;
+  const symbols = config?.symbols ?? [];
+  const timeframes = (config?.timeframes as string[] | undefined) ?? ["1h", "24h"];
+
+  const chartMarkers = useMemo(
+    () =>
+      markers.map((m) => ({
+        id: m.id,
+        kind: m.kind,
+        ts: m.ts,
+        side: m.side,
+        price: m.price,
+        label: m.label,
+      })),
+    [markers],
+  );
 
   if (!agent && !msg) {
     return (
@@ -151,7 +222,7 @@ export function DeskClient({ agentId }: { agentId: string }) {
             ) : null}
           </h1>
           <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.85rem" }}>
-            Live desk · Phase 0 shell (chart in Phase 1)
+            Live desk · chart, tape, decision strip
           </p>
         </div>
         <div className="row" style={{ gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
@@ -175,113 +246,54 @@ export function DeskClient({ agentId }: { agentId: string }) {
 
       {msg ? <p className="muted">{msg}</p> : null}
 
-      <section className="card" style={{ marginTop: "1rem" }}>
-        <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-          <h2 style={{ margin: 0, fontSize: "1rem" }}>PnL &amp; metrics</h2>
-          <div className="ar-tabs" role="tablist" aria-label="Mode lane">
-            {metricModes.map((m) => (
-              <button
-                key={m}
-                type="button"
-                role="tab"
-                aria-selected={mode === m}
-                className={`ar-tab${mode === m ? " is-active" : ""}`}
-                onClick={() => setMode(m)}
-              >
-                {metricModeLabel(m)}
-              </button>
+      <div style={{ marginTop: "1rem" }}>
+        <PnlHeader
+          mode={mode}
+          modes={metricModes}
+          onMode={setMode}
+          snap={snap}
+          summary={pnl}
+        />
+      </div>
+
+      <div className="row" style={{ marginTop: "0.75rem", gap: "0.5rem", flexWrap: "wrap" }}>
+        <label className="mm-filter-select">
+          <span className="muted">Symbol</span>
+          <select value={symbol} onChange={(e) => setSymbol(e.target.value)}>
+            {symbols.length === 0 ? <option value="">—</option> : null}
+            {symbols.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
             ))}
-          </div>
-        </div>
-        <div
-          className="ag-mini-stats"
-          style={{
-            marginTop: "0.85rem",
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
-            gap: "0.75rem",
-          }}
-        >
-          <div>
-            <div className="muted">Hit-rate</div>
-            <strong>
-              {snap ? formatHitRate(snap.hitRate) : "—"}{" "}
-              <span className="muted" style={{ fontWeight: 400 }}>
-                n={snap?.decisionCount ?? 0}
-              </span>
-            </strong>
-          </div>
-          <div>
-            <div className="muted">PnL total</div>
-            <strong className={(snap?.profitUsd ?? 0) >= 0 ? "ok" : "bad"}>
-              {snap ? formatUsd(snap.profitUsd) : "—"}
-            </strong>
-          </div>
-          <div>
-            <div className="muted">Profit volume</div>
-            <strong>{snap ? formatUsd(snap.profitVolumeUsd) : "—"}</strong>
-          </div>
-          <div>
-            <div className="muted">Score</div>
-            <strong>{snap ? snap.score.toFixed(1) : "—"}</strong>
-          </div>
-        </div>
-      </section>
+          </select>
+        </label>
+        <label className="mm-filter-select">
+          <span className="muted">TF</span>
+          <select value={timeframe} onChange={(e) => setTimeframe(e.target.value)}>
+            {timeframes.map((tf) => (
+              <option key={tf} value={tf}>
+                {tf}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
 
-      <div className="desk-layout" style={{ marginTop: "1rem" }}>
-        <section className="card desk-chart-stub">
-          <h2 style={{ marginTop: 0, fontSize: "1rem" }}>Chart</h2>
-          <p className="muted" style={{ marginBottom: 0 }}>
-            Live price chart ships in Phase 1. For now, follow fills on the tape and open the decision chain for
-            Market → Signal → Fill.
-          </p>
-          {config ? (
-            <p className="muted" style={{ marginTop: "0.75rem", fontSize: "0.85rem" }}>
-              Universe: {config.symbols.join(", ")}
-            </p>
-          ) : null}
-        </section>
+      <div className="desk-layout" style={{ marginTop: "0.75rem" }}>
+        <PriceChart
+          bars={bars}
+          markers={chartMarkers}
+          symbol={symbol || "—"}
+          timeframe={timeframe}
+          seeded={chartSeeded}
+          loading={chartLoading}
+        />
+        <TradeTape agentId={agentId} mode={mode} initial={outcomes} />
+      </div>
 
-        <section className="card">
-          <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
-            <h2 style={{ margin: 0, fontSize: "1rem" }}>Trade tape</h2>
-            <span className="muted" style={{ fontSize: "0.75rem" }}>
-              outcomes · refreshes
-            </span>
-          </div>
-          {outcomes.length === 0 ? (
-            <p className="muted" style={{ marginBottom: 0 }}>
-              No fills yet for this quant. Start the bot from Connect, or run a tick on the mind map.
-            </p>
-          ) : (
-            <table className="desk-tape" style={{ width: "100%", fontSize: "0.85rem", marginTop: "0.75rem", borderCollapse: "collapse" }}>
-              <thead>
-                <tr className="muted">
-                  <th align="left">Time</th>
-                  <th align="left">Trade</th>
-                  <th align="right">PnL</th>
-                  <th align="left">Mode</th>
-                </tr>
-              </thead>
-              <tbody>
-                {outcomes.map((o) => (
-                  <tr key={o.id} style={{ borderTop: "1px solid var(--border)" }}>
-                    <td>{new Date(o.resolvedAt).toLocaleString()}</td>
-                    <td>
-                      {o.side.toUpperCase()} {o.symbol}
-                      <span className="muted"> · {formatUsd(o.notionalUsd)}</span>
-                    </td>
-                    <td align="right" className={o.pnlUsd >= 0 ? "ok" : "bad"}>
-                      {formatUsd(o.pnlUsd)}
-                      {o.hit ? "" : " · miss"}
-                    </td>
-                    <td className="muted">{o.metricMode}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </section>
+      <div style={{ marginTop: "1rem" }}>
+        <DecisionStrip agentId={agentId} symbol={symbol || null} />
       </div>
 
       <AgentEditorSheet
@@ -300,7 +312,8 @@ export function DeskClient({ agentId }: { agentId: string }) {
         tradingBudgetUsd={tradingBudgetUsd}
         onClose={() => setSheetOpen(false)}
         onSaved={() => {
-          void refresh();
+          void refreshCore();
+          void refreshChart();
         }}
       />
     </main>
