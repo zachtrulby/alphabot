@@ -96,6 +96,7 @@ model Workspace {
   committeeHrProposals        CommitteeHrProposal[]
   committeeTradingDecisions   CommitteeTradingDecision[]
   boardReports                BoardReport[]
+  betaFeedback                BetaFeedback[]
   createdAt                   DateTime           @default(now())
   updatedAt                   DateTime           @updatedAt
 }
@@ -567,6 +568,25 @@ model BoardReport {
   updatedAt       DateTime  @updatedAt
 
   @@index([workspaceId, status, createdAt])
+}
+
+/// Phase 7 beta rollout — workspace-scoped end-user feedback.
+model BetaFeedback {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// bug | ux | copy | performance | other
+  category        String
+  /// Optional 1–5; null when skipped.
+  rating          Int?
+  body            String    @db.Text
+  /// Path the tester was on when opening the form (e.g. /dashboard/campus).
+  pageRoute       String
+  createdByUserId String?
+  createdAt       DateTime  @default(now())
+
+  @@index([workspaceId, createdAt])
+  @@index([workspaceId, category, createdAt])
 }
 
 model OhlcvBar {
