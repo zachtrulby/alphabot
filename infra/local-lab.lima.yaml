@@ -1,0 +1,31 @@
+# Used only by scripts/local-lab.mjs with a repository-local LIMA_HOME.
+base:
+  - template:docker
+vmType: vz
+cpus: 2
+memory: 2GiB
+disk: 16GiB
+mounts: []
+ssh:
+  forwardAgent: false
+  loadDotSSHPubKeys: false
+vmOpts:
+  vz:
+    rosetta:
+      enabled: false
+portForwards:
+  - guestIP: 127.0.0.1
+    guestPort: 55432
+    hostIP: 127.0.0.1
+    hostPort: 55432
+  - guestIP: 127.0.0.1
+    guestPort: 56379
+    hostIP: 127.0.0.1
+    hostPort: 56379
+  - guestPortRange: [1, 65535]
+    proto: any
+    ignore: true
+  - guestPortRange: [1, 65535]
+    guestIP: 0.0.0.0
+    proto: any
+    ignore: true

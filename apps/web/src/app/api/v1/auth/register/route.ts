@@ -29,6 +29,8 @@ export async function POST(req: Request) {
       email,
       passwordHash,
       name: name ?? null,
+      // Local lab accounts remain disarmed even before their first restart.
+      killSwitch: process.env.ALPHABOT_LOCAL_LAB === "1",
       workspace: {
         create: {
           botMode: "paper",

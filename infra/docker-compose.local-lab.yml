@@ -1,0 +1,41 @@
+# Standalone file: never combine with infra/docker-compose.yml.
+name: alphabot-nick-mgmt001
+services:
+  postgres:
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    networks: [lab]
+    environment:
+      POSTGRES_USER: alphabot_mgmt001
+      POSTGRES_DB: alphabot_mgmt001
+      POSTGRES_PASSWORD: ${LAB_DATABASE_PASSWORD:?local-lab script supplies this}
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U alphabot_mgmt001 -d alphabot_mgmt001"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: "no"
+  redis:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    networks: [lab]
+    command: [redis-server, --appendonly, "yes", --requirepass, "${LAB_REDIS_PASSWORD:?local-lab script supplies this}"]
+    ports:
+      - "127.0.0.1:56379:6379"
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: [CMD-SHELL, "REDISCLI_AUTH=$$LAB_REDIS_PASSWORD redis-cli ping | grep -q PONG"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    environment:
+      LAB_REDIS_PASSWORD: ${LAB_REDIS_PASSWORD:?local-lab script supplies this}
+    restart: "no"
+volumes:
+  postgres:
+  redis:
+networks:
+  lab:

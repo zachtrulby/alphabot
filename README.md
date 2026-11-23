@@ -59,6 +59,9 @@ Broker keys live in the UI (Connect / Getting Started), encrypted per workspace 
 
 ## Develop
 
+For a web-only localhost environment with isolated PostgreSQL/Redis and no trading
+workers, use the [local management lab](docs/local-management-lab.md).
+
 | Path | Role |
 |---|---|
 | `apps/web` | Next.js UI + HTTP API |
