@@ -54,7 +54,7 @@ export function LabShell({ children, name, localLab }: { children: React.ReactNo
       <Link className="ux-brand" href={workflowHref("/ux-lab", context)}><span className="ux-monogram" aria-hidden="true">A</span><span>Alphabot<small>Strategy Lab</small></span></Link>
       <nav aria-label="Strategy Lab">{destinations.map(([label, href]) => <Link key={href} href={href} aria-current={label === current ? "page" : undefined}>{label}</Link>)}</nav>
       <div className="ux-sidebar-bottom">
-        <p className="ux-eyebrow">UX-002 · local prototype</p>
+        <p className="ux-eyebrow">Strategy Lab · prototype</p>
         <Link href={workflowHref("/dashboard/campus", context)}>Ticker House · original interface</Link>
         <p className="ux-account">{name}</p>
         <button className="campus-text-btn" onClick={() => void signOut({ callbackUrl: "/ux-lab/sign-in" })}>Sign out</button>
