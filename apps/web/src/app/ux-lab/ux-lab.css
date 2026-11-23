@@ -92,3 +92,25 @@
 @media (max-width: 1100px) { .ux-frame { grid-template-columns: 200px minmax(0, 1fr); } .ux-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ux-columns { grid-template-columns: 1fr; } .ux-welcome { grid-template-columns: 1fr; gap: 1rem; } .ux-welcome .ux-stack { justify-items: start; } }
 @media (max-width: 720px) { .ux-frame { display: block; } .ux-sidebar { position: relative; height: auto; padding: 1rem; border-right: 0; border-bottom: 1px solid var(--ux-line); } .ux-sidebar nav { display: flex; flex-wrap: wrap; gap: .25rem; } .ux-sidebar nav a { padding: .45rem; border-left: 0; border-bottom: 2px solid transparent; } .ux-nav-caption, .ux-sidebar-bottom p, .ux-sidebar-bottom .campus-text-btn { display: none; } .ux-sidebar-bottom { margin: 0; padding: 0; } .ux-main { padding: 1.5rem 1rem 3rem; } .ux-page-head { flex-direction: column; gap: .5rem; } .ux-config-grid, .ux-experiment-form { grid-template-columns: 1fr; } .ux-list li { flex-wrap: wrap; } .ux-list time { max-width: none; } .ux-section-head { align-items: flex-start; } }
 @media (max-width: 390px) { .ux-summary-grid { grid-template-columns: 1fr; } .ux-lab .kv { grid-template-columns: 1fr; gap: .2rem; } .ux-lab .kv dd { margin-bottom: .5rem; } }
+/* UX-002: guided steps share the existing Ticker House palette and primitives. */
+.sl-safety { border-bottom: 1px solid var(--ux-line); padding: 0 0 .9rem; margin-bottom: 1.8rem; color: var(--lamp); font-size: .875rem; }
+.sl-safety span { display: block; color: var(--muted); margin-top: .3rem; }
+.sl-flow, .sl-home { max-width: 900px; }
+.sl-home .btn { margin: 1rem 0; }
+.sl-steps { display: grid; grid-template-columns: repeat(4,1fr); list-style: none; padding: 0; margin: 0 0 1.2rem; gap: .6rem; }
+.sl-steps li { text-transform: capitalize; padding: .8rem .4rem; border-bottom: 2px solid var(--border); color: var(--muted); }
+.sl-steps li[aria-current] { color: var(--lamp); border-color: var(--brass); font-weight: 600; }
+.sl-steps li span { display: inline-grid; place-items: center; width: 26px; height: 26px; border: 1px solid currentColor; border-radius: 50%; margin-right: .3rem; }
+.sl-step { min-height: 340px; }
+.sl-step p { margin: .3rem 0 .6rem; }
+.sl-step .ux-stack { gap: 1rem; }
+.sl-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.sl-actions { display: flex; justify-content: space-between; align-items: center; gap: 1rem; border-top: 1px solid var(--ux-line); padding-top: 1.1rem; margin-top: .7rem; }
+.sl-actions a { color: var(--brass); }
+.sl-step summary { cursor: pointer; color: var(--lamp); padding: .4rem 0; }
+.sl-step details > p, .sl-step details > div { margin-top: .8rem; }
+.sl-limits { color: var(--muted); font-size: .9rem; padding: .8rem 1rem; border-left: 2px solid var(--border); }
+.sl-context { color: var(--lamp); }
+.sl-json { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 400px; overflow: auto; }
+.sl-error { padding: 1rem; border: 1px solid currentColor; }
+@media(max-width:720px) { .sl-fields { grid-template-columns: 1fr; } .sl-steps { gap: .3rem; font-size: .8rem; } .sl-steps li { padding: .5rem 0; } .sl-steps li span { display: grid; margin-bottom: .5rem; } .sl-actions { flex-wrap: wrap; } .sl-actions .btn:not(.btn-ghost) { flex: 1; } .ux-sidebar-bottom .campus-text-btn { display: inline-block; } }

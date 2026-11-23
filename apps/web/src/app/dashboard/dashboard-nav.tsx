@@ -1,7 +1,9 @@
 "use client";
 
+import { Suspense } from "react";
+import { WorkflowNavigation } from "../ux-lab/workflow-navigation";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 
 /** V2 primary surfaces — Campus home; Floor ⇄ Boardroom; Office under Floor. */
 export const DASHBOARD_PRIMARY_NAV = [
@@ -13,12 +15,14 @@ export const DASHBOARD_PRIMARY_NAV = [
   { href: "/dashboard/connect/webull", label: "Connect", match: "/dashboard/connect" },
 ] as const;
 
-export function DashboardNav(props: {
+function DashboardNavInner(props: {
   includeHome?: boolean;
   /** When ViewToggle is shown, hide Floor/Boardroom peers to avoid duplicates. */
   hideFloorBoardroom?: boolean;
 }) {
   const pathname = usePathname() ?? "";
+  const search = useSearchParams();
+  if (search.get("workflow") === "1") return <WorkflowNavigation />;
   const includeHome = props.includeHome !== false;
   const hideFloorBoardroom = Boolean(props.hideFloorBoardroom);
 
@@ -29,6 +33,7 @@ export function DashboardNav(props: {
           className={`btn btn-ghost dash-nav-link${
             pathname === "/dashboard" || pathname.startsWith("/dashboard/campus") ? " is-active" : ""
           }`}
+          aria-current={pathname === "/dashboard" || pathname.startsWith("/dashboard/campus") ? "page" : undefined}
           href="/dashboard/campus"
         >
           Campus
@@ -59,3 +64,5 @@ export function DashboardNav(props: {
     </nav>
   );
 }
+
+export function DashboardNav(props: { includeHome?: boolean; hideFloorBoardroom?: boolean }) { return <Suspense><DashboardNavInner {...props} /></Suspense>; }

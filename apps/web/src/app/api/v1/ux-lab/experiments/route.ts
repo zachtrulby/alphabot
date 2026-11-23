@@ -9,6 +9,32 @@ import { isGamifiedAgentsEnabled } from "@/lib/agents";
 import { ENGINE, SCENARIOS, scenarioDataset } from "./scenarios";
 
 export const runtime = "nodejs";
+/** Read only persisted synthetic experiments in the authenticated workspace. */
+export async function GET(req: Request) {
+  const session = await auth();
+  if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const query = z.object({ agentId: z.string().min(1).optional(), comparisonId: z.string().uuid().optional(), limit: z.coerce.number().int().min(1).max(50).default(30) }).strict().safeParse(Object.fromEntries(new URL(req.url).searchParams));
+  if (!query.success) return NextResponse.json({ error: "Invalid experiment filters" }, { status: 400 });
+  const ws = await prisma.workspace.findUnique({ where: { userId: session.user.id } });
+  if (!ws || !(await isGamifiedAgentsEnabled(ws.id))) return NextResponse.json({ error: "Workspace unavailable" }, { status: 404 });
+  if (query.data.agentId && !await prisma.agent.findFirst({ where: { id: query.data.agentId, workspaceId: ws.id } })) return NextResponse.json({ error: "Agent not found" }, { status: 404 });
+  const runs = await prisma.botRun.findMany({
+    where: { workspaceId: ws.id, ...(query.data.agentId ? { agentId: query.data.agentId } : {}), AND: [
+      { metaJson: { path: ["engine"], equals: ENGINE } },
+      ...(query.data.comparisonId ? [{ metaJson: { path: ["comparisonId"], equals: query.data.comparisonId } }] : []),
+    ] },
+    take: query.data.limit, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    include: { agent: true, agentVersion: true, _count: { select: { cards: true } }, cards: { where: { cardType: { in: ["Signal", "PolicyDecision"] } } } },
+  });
+  return NextResponse.json({ runs: runs.map(r => ({
+    id: r.id, agentId: r.agentId, agentVersionId: r.agentVersionId, agentDisplayName: r.agent?.displayName ?? null,
+    version: r.agentVersion?.version ?? null, config: r.agentVersion?.configJson ?? null,
+    symbol: r.symbol, status: r.status, cardCount: r._count.cards, createdAt: r.createdAt.toISOString(), metaJson: r.metaJson,
+    signal: r.cards.find(c => c.cardType === "Signal")?.payloadJson ?? null,
+    policy: r.cards.find(c => c.cardType === "PolicyDecision")?.payloadJson ?? null,
+  })) });
+}
+
 const requestSchema = z.object({
   agentId: z.string().min(1),
   versionIds: z.array(z.string().min(1)).min(1).max(2).refine(v => new Set(v).size === v.length),

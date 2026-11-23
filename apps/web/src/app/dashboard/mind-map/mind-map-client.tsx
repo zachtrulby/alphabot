@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { readWorkflow, workflowHref } from "@/lib/strategy-workflow";
 import { api } from "@/lib/api-client";
 import {
   type ArenaRow,
@@ -33,6 +35,8 @@ type RunRow = {
 };
 
 type RunDetail = {
+  metaJson?: { engine?: string; source?: string; scenario?: string; seed?: number; dataHash?: string };
+  agentVersionId?: string;
   cards: CardRow[];
   edges: EdgeRow[];
   status?: string;
@@ -91,12 +95,14 @@ export function MindMapClient({
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
+  useEffect(() => { if (searchParams.get("workflow") === "1") setSelectedId(searchParams.get("runId")); }, [searchParams]);
   const [runs, setRuns] = useState<RunRow[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(initialRunId);
   const [focusId, setFocusId] = useState<string | null>(initialFocus);
   const [detail, setDetail] = useState<RunDetail | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  const [live, setLive] = useState(true);
+  const workflow = searchParams.get("workflow") === "1";
+  const [live, setLive] = useState(!workflow);
   const [streamMode, setStreamMode] = useState<"sse" | "poll" | "off">("off");
   const [bursts, setBursts] = useState<FillBurst[]>([]);
   const [enteringIds, setEnteringIds] = useState<Set<string>>(new Set());
@@ -163,6 +169,8 @@ export function MindMapClient({
     cards?: CardRow[];
     edges?: EdgeRow[];
     run?: {
+      metaJson?: RunDetail["metaJson"];
+      agentVersionId?: string;
       status?: string;
       symbol?: string | null;
       agentId?: string | null;
@@ -200,6 +208,8 @@ export function MindMapClient({
         agentId: j.run?.agentId,
         agentDisplayName: j.run?.agentDisplayName,
         version: j.run?.version,
+        metaJson: j.run?.metaJson,
+        agentVersionId: j.run?.agentVersionId,
       };
     });
     return cards;
@@ -309,7 +319,7 @@ export function MindMapClient({
 
   // Prefer SSE for the selected run; fall back to 2s poll.
   useEffect(() => {
-    if (!live || !selectedId) {
+    if (workflow || detail?.metaJson?.engine === "ux-001-synthetic" || !live || !selectedId) {
       setStreamMode("off");
       return;
     }
@@ -369,7 +379,7 @@ export function MindMapClient({
       if (pollId) window.clearInterval(pollId);
       window.clearInterval(runsPoll);
     };
-  }, [live, selectedId, loadRuns, loadDetail, applyDetailPayload]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [live, workflow, detail?.metaJson?.engine, selectedId, loadRuns, loadDetail, applyDetailPayload]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Animate +amount when a new PnLUpdate lands on the watched run.
   useEffect(() => {
@@ -469,6 +479,22 @@ export function MindMapClient({
     }
     return allSymbols;
   }, [allSymbols, symbolFilter]);
+
+  if (workflow || detail?.metaJson?.engine === "ux-001-synthetic") {
+    const synthetic = detail?.metaJson?.engine === "ux-001-synthetic";
+    const context = { ...readWorkflow(searchParams), ...(synthetic ? { agentId: detail.agentId ?? undefined, versionId: detail.agentVersionId, runId: selectedId ?? undefined } : {}) };
+    return <main style={{ maxWidth: 1200, margin: "2rem auto", padding: "0 1.25rem" }}>
+      <DashboardNav />
+      <h1>Decision Chain · saved evidence</h1>
+      {msg && <p role="alert">{msg}</p>}
+      {!selectedId ? <p>No experiment selected. <Link href={workflowHref("/ux-lab/experiments", context)}>Build an experiment</Link>.</p> : !detail ? <p role="status">Loading exact saved record…</p> : <>
+        <p><strong>{synthetic ? "Synthetic simulation — no bot execution or broker order." : "Saved record — verify its source before interpreting outcomes."}</strong></p>
+        <p>{detail.agentDisplayName} · v{detail.version} · {detail.metaJson?.scenario} · seed {detail.metaJson?.seed}</p>
+        {synthetic && <p>The signal and policy are final-sample diagnostics. Model outcomes branch independently from generated inputs. No path-level trade replay or missing causal relationship is implied.</p>}
+        <div className={`mm-layout${focusCard ? " mm-layout--drawer" : ""}`}><section className="card mm-canvas-panel"><h2>Exact saved input and decision records</h2><MindMapCanvas cards={detail.cards} edges={detail.edges} focusId={focusId} enteringIds={enteringIds} onSelectCard={selectFocus} /><div className="row">{detail.cards.map(c => <button className="btn btn-ghost" key={c.id} onClick={() => selectFocus(c.id)}>{c.cardType === "MarketSnapshot" ? "Inspect inputs" : c.cardType === "Signal" ? "Inspect decision" : c.cardType === "PolicyDecision" ? "Inspect policy" : "Inspect outcomes"}</button>)}</div></section>{focusCard && <ReasoningDrawer card={focusCard} onClose={() => selectFocus(null)} />}</div>
+      </>}
+    </main>;
+  }
 
   return (
     <main style={{ maxWidth: 1200, margin: "2rem auto", padding: "0 1.25rem", position: "relative" }}>

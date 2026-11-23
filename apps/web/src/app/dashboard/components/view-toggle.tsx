@@ -1,11 +1,14 @@
 "use client";
 
+import { Suspense } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 
 /** Primary metaphor switch: Trading Floor ↔ Boardroom (Committee). */
-export function ViewToggle() {
+function ViewToggleInner() {
   const pathname = usePathname() ?? "";
+  const search = useSearchParams();
+  if (search.get("workflow") === "1") return null;
   const onFloor =
     pathname === "/dashboard/floor" || pathname.startsWith("/dashboard/floor/");
   const onBoardroom =
@@ -30,3 +33,5 @@ export function ViewToggle() {
     </div>
   );
 }
+
+export function ViewToggle() { return <Suspense><ViewToggleInner /></Suspense>; }
