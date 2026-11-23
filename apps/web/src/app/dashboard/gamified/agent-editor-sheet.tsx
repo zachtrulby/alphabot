@@ -78,8 +78,9 @@ export function AgentEditorSheet({
     void api<{ presets: PresetMap; equityPresets: PresetMap }>("/api/v1/strategy-profiles/presets").then(
       (r) => {
         if (r.ok) setPresets({ crypto: r.body.presets ?? {}, equity: r.body.equityPresets ?? {} });
+        else setMsg("Could not load presets. Close and reopen the editor to retry.");
       },
-    );
+    ).catch(() => setMsg("Could not load presets. Check your connection and reopen the editor."));
   }, [open]);
 
   useEffect(() => {
@@ -325,6 +326,8 @@ export function AgentEditorSheet({
       setDirty(false);
       onSaved({ watch: opts?.watch, id: agentId });
       onClose();
+    } catch {
+      setMsg("Could not save the agent. Check your connection, refresh the agent to see whether the version was saved, and try again.");
     } finally {
       setBusy(false);
     }
