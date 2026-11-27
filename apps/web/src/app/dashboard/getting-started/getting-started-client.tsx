@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { DocsLink } from "@/components/docs-link";
 import { AlpacaApiKeyForm } from "@/components/onboarding/alpaca-api-key-form";
 import { WebullApiKeyForm } from "@/components/onboarding/webull-api-key-form";
 import { api, errText } from "@/lib/api-client";
@@ -129,7 +130,7 @@ export function GettingStartedClient() {
               One golden path: stay on <strong>Paper</strong>, keep kill <strong>off</strong>, optionally link{" "}
               <strong>Alpaca</strong> for later Live, then open <strong>Campus → Floor</strong> and hire{" "}
               <strong>Basic strategy</strong>. Live trading stays locked until you confirm intent later in Connect.{" "}
-              <Link href="/docs">Docs</Link> cover Alpaca / Webull / Skip, the Floor, and trade kinds.
+              <DocsLink>Docs</DocsLink> cover Alpaca / Webull / Skip, the Floor, and trade kinds.
             </p>
           </div>
           <button
