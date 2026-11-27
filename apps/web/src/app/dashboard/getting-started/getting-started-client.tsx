@@ -128,7 +128,8 @@ export function GettingStartedClient() {
             <p className="muted" style={{ margin: 0, maxWidth: 560 }}>
               One golden path: stay on <strong>Paper</strong>, keep kill <strong>off</strong>, optionally link{" "}
               <strong>Alpaca</strong> for later Live, then open <strong>Campus → Floor</strong> and hire{" "}
-              <strong>Basic strategy</strong>. Live trading stays locked until you confirm intent later in Connect.
+              <strong>Basic strategy</strong>. Live trading stays locked until you confirm intent later in Connect.{" "}
+              <Link href="/docs">Docs</Link> cover Alpaca / Webull / Skip, the Floor, and trade kinds.
             </p>
           </div>
           <button

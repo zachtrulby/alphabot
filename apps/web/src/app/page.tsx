@@ -19,6 +19,9 @@ export default function HomePage() {
         <Link className="btn btn-ghost" href="/dashboard/campus">
           Campus
         </Link>
+        <Link className="btn btn-ghost" href="/docs">
+          Docs
+        </Link>
       </div>
     </main>
   );

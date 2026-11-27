@@ -67,6 +67,8 @@ export function CampusClient() {
             the Board; you clear HR as President.
             {" · "}
             <span className={modeLive ? "warn" : undefined}>{modeLive ? "Live" : "Paper"} lane</span>
+            {" · "}
+            <Link href="/docs">Docs</Link>
           </p>
           <p className="campus-beta-note" role="note">
             <span className="campus-beta-pill">Beta prototype</span>
@@ -95,7 +97,8 @@ export function CampusClient() {
       {guide ? (
         <p className="campus-guide" role="note">
           New here? Follow <Link href="/dashboard/getting-started">Getting Started</Link> — Paper → optional Alpaca →
-          kill off → Floor → Hire Basic. Or use the status bar above.
+          kill off → Floor → Hire Basic. Or use the status bar above. Guides:{" "}
+          <Link href="/docs">Docs</Link> (accounts, Floor, trade kinds).
         </p>
       ) : null}
 
@@ -113,6 +116,8 @@ export function CampusClient() {
         <Link href="/dashboard/arena">Arena</Link>
         <span aria-hidden>·</span>
         <Link href="/dashboard/connect/webull">Connect</Link>
+        <span aria-hidden>·</span>
+        <Link href="/docs">Docs</Link>
         <span aria-hidden>·</span>
         <button className="campus-text-btn" type="button" onClick={() => setFeedbackOpen(true)}>
           Beta feedback
