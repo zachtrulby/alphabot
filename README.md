@@ -19,7 +19,7 @@ npm run docker:up
 3. Enter the **Trading Floor** → **Hire Basic strategy**
 4. Stay on **paper** (default ~$100k sim portfolio; broker keys optional, Live stays off)
 
-That’s it for first paper trades. In-app product docs: [`/docs`](apps/web/src/app/docs) (accounts · Floor · trade kinds). Ops detail: [`docs/quick-start-paper-trading.md`](docs/quick-start-paper-trading.md).
+That’s it for first paper trades. Product docs (static GitHub Pages): [zachtrulby.github.io/alphabot](https://zachtrulby.github.io/alphabot/) — linked one-way from Campus / Getting Started / Connect. Local preview: `npm run docs:preview`. Ops detail: [`docs/quick-start-paper-trading.md`](docs/quick-start-paper-trading.md).
 
 <details>
 <summary>Host-native (Node 22)</summary>

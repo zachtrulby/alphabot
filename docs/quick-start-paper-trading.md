@@ -2,7 +2,7 @@
 
 Run Alphabot in its default **paper** mode, watch fills as they land, and follow opens/closes through mind-map cards, audit logs, and the paper portfolio over several time windows.
 
-Paper mode fills against quotes in a simulated portfolio. No broker keys required. Optional Alpaca (primary) or Webull sandbox connect is available in Getting Started — skip anytime. Product-facing guides (Alpaca / Webull / Skip, Floor, trade kinds): in-app **`/docs`**.
+Paper mode fills against quotes in a simulated portfolio. No broker keys required. Optional Alpaca (primary) or Webull sandbox connect is available in Getting Started — skip anytime. Product-facing guides (Alpaca / Webull / Skip, Floor, trade kinds): public docs at **https://zachtrulby.github.io/alphabot/** (source in `docs/site/`; `npm run docs:preview` locally).
 
 ![Dashboard open in paper mode](../media/paper-trade-open.png)
 

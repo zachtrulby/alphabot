@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { DocsLink } from "@/components/docs-link";
 
 export default function HomePage() {
   return (
@@ -19,9 +20,7 @@ export default function HomePage() {
         <Link className="btn btn-ghost" href="/dashboard/campus">
           Campus
         </Link>
-        <Link className="btn btn-ghost" href="/docs">
-          Docs
-        </Link>
+        <DocsLink className="btn btn-ghost">Docs</DocsLink>
       </div>
     </main>
   );

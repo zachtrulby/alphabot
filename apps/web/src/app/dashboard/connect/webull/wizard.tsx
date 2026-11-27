@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { DocsLink } from "@/components/docs-link";
 import { AlpacaApiKeyForm } from "@/components/onboarding/alpaca-api-key-form";
 import { WebullApiKeyForm } from "@/components/onboarding/webull-api-key-form";
 import { WEBULL_LINKS } from "@/lib/onboarding";
@@ -111,7 +112,7 @@ export function ConnectWebullClient() {
         default; connecting never flips Live on. New accounts: use{" "}
         <Link href="/dashboard/getting-started">Getting Started</Link> — broker step is optional (skip → Campus). Live
         mode always asks <strong>Are you sure?</strong> (<code>confirm: true</code>) with kill off. Setup detail:{" "}
-        <Link href="/docs/accounts">Docs · broker accounts</Link>.
+        <DocsLink path="accounts">Docs · broker accounts</DocsLink>.
       </p>
       <TradingSafetyBar compact className="connect-safety" />
       {msg ? <p className={msg.bad ? "bad" : "ok"}>{msg.text}</p> : null}

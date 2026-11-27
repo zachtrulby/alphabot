@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Broker &amp; market accounts · Alphabot Docs</title>
+    <meta
+      name="description"
+      content="Set up Alpaca or Webull — or Skip and stay on Alphabot paper without a broker."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;600;700&family=Outfit:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../assets/docs.css" />
+  </head>
+  <body>
+    <div class="docs-shell">
+      <div class="docs-ticker" aria-hidden="true">
+        <div class="docs-ticker-track">
+          <span>Paper first</span><span>Skip is valid</span><span>Alpaca · Webull</span><span>Hire Basic</span
+          ><span>Kill off to trade</span><span>Holds are normal</span><span>Live stays gated</span>
+          <span>Paper first</span><span>Skip is valid</span><span>Alpaca · Webull</span><span>Hire Basic</span
+          ><span>Kill off to trade</span><span>Holds are normal</span><span>Live stays gated</span>
+        </div>
+      </div>
+
+      <header class="docs-header">
+        <div>
+          <p class="docs-kicker">Alphabot · Ticker House</p>
+          <a class="docs-brand" href="../">Docs</a>
+          <p class="docs-lede">
+            Paper-first guides for accounts, the Floor, and how trades work. Live is never required.
+          </p>
+        </div>
+        <div class="docs-header-actions">
+          <nav class="docs-nav" aria-label="Docs">
+            <a class="docs-nav-link" href="../">Overview</a>
+            <a class="docs-nav-link is-active" href="./" aria-current="page">Broker accounts</a>
+            <a class="docs-nav-link" href="../floor/">Trading Floor</a>
+            <a class="docs-nav-link" href="../trades/">Trade kinds</a>
+          </nav>
+        </div>
+      </header>
+
+      <div class="docs-body">
+        <article class="docs-article">
+          <h1>Broker &amp; market accounts</h1>
+          <p>
+            Alphabot can run entirely on its built-in <strong>paper</strong> portfolio. Broker keys are optional: use
+            them when you want real quotes or a later Live path. Money stays at the broker; Alphabot only holds
+            encrypted API credentials.
+          </p>
+
+          <h2>Skip</h2>
+          <p>
+            In the app’s <strong>Getting Started</strong> walkthrough, <strong>Skip for now</strong> means: stay on
+            Alphabot paper, do not connect a brokerage, and continue into Campus / Floor. Skip is recommended for first
+            runs. You can link Alpaca or Webull later from <strong>Connect</strong>. Skipping never blocks paper trading
+            and never enables Live.
+          </p>
+
+          <h2>Alpaca (primary)</h2>
+          <p>
+            Alpaca is the primary optional broker. A free paper account is enough to store API keys and see cash
+            balance. Connecting does <strong>not</strong> flip Live on.
+          </p>
+          <ol>
+            <li>
+              Create a paper account at
+              <a href="https://app.alpaca.markets/signup" target="_blank" rel="noreferrer">Alpaca signup</a>.
+            </li>
+            <li>
+              Open the
+              <a
+                href="https://app.alpaca.markets/paper/dashboard/overview/api-keys"
+                target="_blank"
+                rel="noreferrer"
+                >paper API keys</a
+              >
+              page and copy <strong>Key ID</strong> + <strong>Secret</strong>.
+            </li>
+            <li>
+              Paste them in Getting Started (Broker stage) or Connect → <strong>Alpaca</strong>. Environment defaults to
+              sandbox / paper.
+            </li>
+            <li>Validate the connection. Keys are encrypted per workspace — never put them in <code>.env</code>.</li>
+          </ol>
+          <p class="muted">
+            Official guide:
+            <a href="https://docs.alpaca.markets/docs/getting-started" target="_blank" rel="noreferrer"
+              >Alpaca getting started</a
+            >.
+          </p>
+
+          <h2>Webull</h2>
+          <p>
+            Webull sandbox OpenAPI is also available. Use App Key / Secret from Webull’s developer portal. Sandbox
+            approval can take time — Skip and return from Connect when keys are ready. Mock broker remains available for
+            paper demos.
+          </p>
+          <ol>
+            <li>
+              Apply at the
+              <a href="https://developer.webull.com/" target="_blank" rel="noreferrer">Webull developer portal</a>.
+            </li>
+            <li>
+              Follow Webull’s
+              <a
+                href="https://developer.webull.com/apis/docs/authentication/IndividualApplicationAPI.md"
+                target="_blank"
+                rel="noreferrer"
+                >individual API application</a
+              >
+              and
+              <a
+                href="https://developer.webull.com/apis/docs/authentication/overview.md"
+                target="_blank"
+                rel="noreferrer"
+                >auth overview</a
+              >.
+            </li>
+            <li>
+              Enter App Key / Secret under Getting Started or Connect → <strong>Webull</strong>, then validate.
+            </li>
+          </ol>
+
+          <h2>Market data</h2>
+          <p>
+            Paper ticks can use the built-in <strong>mock feed</strong> (Getting Started → Quotes). Connect also offers
+            free real-time vendors (including Alpaca IEX) when you want live quotes without going Live on orders.
+          </p>
+
+          <p class="docs-callout" role="note">
+            <strong>Live stays gated.</strong> Stored broker credentials prepare a later path. Enabling Live still
+            requires the Connect checklist, kill switch off, and an explicit “Are you sure?” confirmation.
+          </p>
+
+          <nav class="docs-pager" aria-label="Continue reading">
+            <a href="../">
+              <span class="docs-pager-label">Previous</span>
+              <strong>Overview</strong>
+            </a>
+            <a class="docs-pager-next" href="../floor/">
+              <span class="docs-pager-label">Next</span>
+              <strong>Trading Floor get-started</strong>
+            </a>
+          </nav>
+        </article>
+      </div>
+
+      <footer class="docs-footer">
+        <a href="../">Docs home</a>
+        <span aria-hidden="true">·</span>
+        <a href="./">Accounts</a>
+        <span aria-hidden="true">·</span>
+        <a href="../floor/">Floor</a>
+        <span aria-hidden="true">·</span>
+        <a href="../trades/">Trades</a>
+        <span aria-hidden="true">·</span>
+        <a href="https://github.com/zachtrulby/alphabot">GitHub</a>
+      </footer>
+    </div>
+  </body>
+</html>
