@@ -51,9 +51,10 @@ Authenticated home is the **Ticker House** campus map. Rooms map who decides and
 
 - **Paper is the default** after register — no broker keys required.
 - **Kill switch** stops trading quants and cancels their open orders (does not flatten positions).
-- **Live** requires Connect checklist + explicit confirm; live beta is operator-gated (`npm run live-beta -- enable you@example.com`).
+- **Live** requires Connect checklist (including a validated **live** brokerage connection) + explicit confirm; live beta is operator-gated (`npm run live-beta -- enable you@example.com`).
+- Dry-run before live: `npm run live-preflight -- you@example.com` (read-only balances; no orders).
 
-Broker keys live in the UI (Connect / Getting Started), encrypted per workspace — never in `.env`.
+Broker keys live in the UI (Connect / Getting Started), encrypted per workspace — never in `.env`. Custodial runbook: [`docs/WEBULL_PLAN.md`](docs/WEBULL_PLAN.md) §13.2.
 
 ---
 

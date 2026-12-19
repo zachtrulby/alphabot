@@ -130,6 +130,17 @@ export async function processExecution(prisma: PrismaClient, job: ExecutionJob) 
 
   // ---- live / shadow ----
   const active = isLiveMode(mode) || mode === "live_shadow" ? await getActiveBroker(prisma, ws.id) : null;
+  // Fail closed: live_limited / live_full must target a live brokerage API, never paper/sandbox.
+  if (isLiveMode(mode) && active && active.environment !== "live") {
+    return reject(
+      "LIVE_BROKER_REQUIRED",
+      "Live mode needs a live brokerage connection",
+      `Active broker environment is "${active.environment}". Connect and validate live API keys before placing live orders.`,
+    );
+  }
+  if (isLiveMode(mode) && !active) {
+    return reject("BROKER_NOT_CONFIGURED", "No broker", "No validated live broker connection.");
+  }
   let live: LiveState | null = null;
   if (active) {
     try {

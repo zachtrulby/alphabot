@@ -1,4 +1,5 @@
 import type { PrismaClient } from "@alphabot/db";
+import { pickPreferredBrokerConnection } from "@alphabot/core-domain";
 import { encryptSecret, decryptSecret } from "@alphabot/core-domain/crypto";
 import {
   CompositeMarketData,
@@ -22,13 +23,17 @@ export type ActiveBroker = {
   createdAt: Date;
 };
 
-/** The workspace's validated broker connection (most recent), or null. Multi-broker later = pick by strategy. */
+/**
+ * The workspace's preferred validated broker, or null.
+ * Live connections win over sandbox/paper so live_limited never silently hits a paper API
+ * when live keys are also validated.
+ */
 export async function getActiveBroker(prisma: PrismaClient, workspaceId: string): Promise<ActiveBroker | null> {
   if (!encryptionKey) return null;
-  const vc = await prisma.venueConnection.findFirst({
+  const rows = await prisma.venueConnection.findMany({
     where: { workspaceId, venueKind: "broker", status: "validated" },
-    orderBy: { updatedAt: "desc" },
   });
+  const vc = pickPreferredBrokerConnection(rows);
   if (!vc) return null;
   const broker = brokerFromConnectionRow(vc, encryptionKey, sidecarEnvFromProcess());
   return {

@@ -48,6 +48,7 @@ const CHECK_LABEL: Record<string, string> = {
   KILL_SWITCH: "Kill switch off",
   SHADOW_MODE: "Mode sends orders",
   BROKER_NOT_CONFIGURED: "Broker connected",
+  LIVE_BROKER_REQUIRED: "Live brokerage API",
   LIVE_TRADING_DISABLED: "Live beta enabled",
   INVALID_NOTIONAL: "Valid amount",
   SYMBOL_NOT_ALLOWED: "Symbol in strategy",

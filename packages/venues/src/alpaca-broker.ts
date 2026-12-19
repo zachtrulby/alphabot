@@ -27,6 +27,10 @@ type AlpacaAccount = {
   buying_power: string;
   equity: string;
   account_type?: string;
+  /** Pending inbound transfer; treated as unsettled for budget/cash guards. */
+  pending_transfer_in?: string;
+  /** Cash reserved for open orders / withdrawals when exposed by Alpaca. */
+  pending_transfer_out?: string;
 };
 
 type AlpacaPosition = {
@@ -91,7 +95,18 @@ export class AlpacaBroker implements BrokerPort {
   async getCashBalances(): Promise<CashBalances> {
     const a = await this.request<AlpacaAccount>("GET", "/v2/account");
     const cash = Number(a.cash || 0);
-    return { settledCashUsd: cash, unsettledCashUsd: 0, frozenCashUsd: 0 };
+    const buyingPower = Number(a.buying_power || 0);
+    const pendingIn = Number(a.pending_transfer_in || 0);
+    const pendingOut = Number(a.pending_transfer_out || 0);
+    // When buying power is below cash (typical cash-account holds), treat the gap as frozen.
+    // Margin accounts often report buying_power > cash; then frozen stays 0.
+    const frozenFromBp = Math.max(0, cash - buyingPower);
+    const frozenCashUsd = Math.max(frozenFromBp, pendingOut);
+    return {
+      settledCashUsd: cash,
+      unsettledCashUsd: Math.max(0, pendingIn),
+      frozenCashUsd,
+    };
   }
 
   async getPositions(): Promise<BrokerPosition[]> {
