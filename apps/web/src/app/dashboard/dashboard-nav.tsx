@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 export const DASHBOARD_PRIMARY_NAV = [
   { href: "/dashboard/campus", label: "Campus", match: "/dashboard/campus" },
   { href: "/dashboard/floor", label: "Floor", match: "/dashboard/floor" },
+  { href: "/dashboard/hq", label: "HQ Live", match: "/dashboard/hq" },
   { href: "/dashboard/committee", label: "Boardroom", match: "/dashboard/committee" },
   { href: "/dashboard/legacies", label: "Legacies", match: "/dashboard/legacies" },
   { href: "/dashboard/arena", label: "Arena", match: "/dashboard/arena" },

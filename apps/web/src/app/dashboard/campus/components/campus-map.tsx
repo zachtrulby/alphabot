@@ -79,6 +79,16 @@ export function CampusMap(props: { peek: CampusPeek }) {
         </ZonePlaque>
 
         <ZonePlaque
+          href="/dashboard/hq"
+          title="HQ Live / Sim Lab"
+          subtitle="Event bus · decision traces · replay"
+          peek="Watch handoffs · paper demo"
+          zoneClass="campus-zone--hq"
+        >
+          <span className="campus-pulse-dot" aria-hidden />
+        </ZonePlaque>
+
+        <ZonePlaque
           href="/dashboard/legacies"
           title="Wall of Legacies"
           subtitle="Retired quants · recoverable"

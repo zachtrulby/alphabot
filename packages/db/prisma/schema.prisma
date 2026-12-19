@@ -97,6 +97,8 @@ model Workspace {
   committeeTradingDecisions   CommitteeTradingDecision[]
   boardReports                BoardReport[]
   betaFeedback                BetaFeedback[]
+  hqEvents                    HqEvent[]
+  hqSimSessions               HqSimSession[]
   createdAt                   DateTime           @default(now())
   updatedAt                   DateTime           @updatedAt
 }
@@ -626,4 +628,55 @@ model FeatureFlag {
   enabled     Boolean   @default(false)
 
   @@unique([workspaceId, key])
+}
+
+/// Append-only Trading HQ event & decision-trace bus (live observation + Simulation Lab replay).
+model HqEvent {
+  id             String    @id @default(cuid())
+  workspaceId    String
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Global monotonic cursor for SSE / history pagination.
+  seq            BigInt    @default(autoincrement())
+  /// Null = live/paper workspace stream; set for Simulation Lab sessions.
+  sessionId      String?
+  /// queue_state | decision_trace | room_handoff | broker_telemetry
+  kind           String
+  /// quant_desk | risk_boardroom | venue_execution | reconcile_fill
+  stage          String?
+  /// queued | in_flight | completed | rejected
+  queueStatus    String?
+  unitId         String?
+  unitLabel      String?
+  botRunId       String?
+  orderIntentId  String?
+  brokerOrderId  String?
+  correlationId  String?
+  /// live | paper | simulation
+  source         String
+  schemaVersion  Int       @default(1)
+  payloadJson    Json      @default("{}")
+  createdAt      DateTime  @default(now())
+
+  @@unique([seq])
+  @@index([workspaceId, seq])
+  @@index([workspaceId, sessionId, seq])
+  @@index([workspaceId, unitId, createdAt])
+  @@index([workspaceId, createdAt])
+}
+
+/// Simulation Lab session metadata (synthetic or recorded). Events may live in HqEvent or be generated on the fly.
+model HqSimSession {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  label       String
+  seed        Int       @default(42)
+  /// synthetic | recorded
+  source      String    @default("synthetic")
+  eventCount  Int       @default(0)
+  durationMs  Int       @default(0)
+  metaJson    Json?
+  createdAt   DateTime  @default(now())
+
+  @@index([workspaceId, createdAt])
 }

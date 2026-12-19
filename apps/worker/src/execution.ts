@@ -28,6 +28,7 @@ import {
 } from "@alphabot/venues";
 import { CardChain, json } from "./lib/cards.js";
 import { getActiveBroker, getMarketData, persistSessionToken } from "./lib/connections.js";
+import { emitHqEvent, hqSourceFromBotMode } from "./lib/hq-events.js";
 import { submitOrder } from "./lib/orders.js";
 import { buildPolicyContext, loadLiveState, type LiveState } from "./lib/state.js";
 
@@ -86,6 +87,24 @@ export async function processExecution(prisma: PrismaClient, job: ExecutionJob) 
   const priorFilledQty = prior.reduce((a, o) => a + Number(o.filledQuantity), 0);
   const priorFilledUsd = prior.reduce((a, o) => a + Number(o.filledQuantity) * Number(o.avgFillPrice ?? 0), 0);
 
+  const hqSource = hqSourceFromBotMode(ws.botMode);
+  const unitId = agentRef?.agentId ?? null;
+  const unitLabel = agentRef?.agentId ?? intent.symbol;
+
+  emitHqEvent(prisma, {
+    workspaceId: ws.id,
+    kind: "queue_state",
+    stage: "venue_execution",
+    queueStatus: "in_flight",
+    unitId,
+    unitLabel,
+    botRunId: chain.runId,
+    orderIntentId: intent.id,
+    correlationId: chain.runId,
+    source: hqSource,
+    payload: { status: "in_flight", label: `${intent.side} ${intent.symbol}`, detail: `attempt ${attempt}` },
+  });
+
   const reject = async (code: string, title: string, detail: string, payload: unknown = {}) => {
     // A later attempt that cannot proceed keeps what earlier attempts already filled.
     const status = priorFilledQty > 0 ? "partially_filled" : "rejected";
@@ -95,6 +114,19 @@ export async function processExecution(prisma: PrismaClient, job: ExecutionJob) 
     });
     await chain.add("ErrorOrReject", title, detail, json({ code, ...(payload as object) }), { orderIntentId: intent.id });
     await chain.finish("rejected");
+    emitHqEvent(prisma, {
+      workspaceId: ws.id,
+      kind: "queue_state",
+      stage: "venue_execution",
+      queueStatus: "rejected",
+      unitId,
+      unitLabel,
+      botRunId: chain.runId,
+      orderIntentId: intent.id,
+      correlationId: chain.runId,
+      source: hqSource,
+      payload: { status: "rejected", label: `${intent.side} ${intent.symbol}`, detail: code },
+    });
     return { rejected: code };
   };
 
@@ -395,6 +427,19 @@ async function executePaper(
     const code = decision.ok ? "NO_PAPER_PORTFOLIO" : decision.code;
     await prisma.orderIntent.update({ where: { id: intent.id }, data: { status: "rejected", policyReason: code, policyJson: json(decision) } });
     await chain.finish("rejected");
+    emitHqEvent(prisma, {
+      workspaceId: ws.id,
+      kind: "queue_state",
+      stage: "venue_execution",
+      queueStatus: "rejected",
+      unitId: input.agentRef?.agentId ?? null,
+      unitLabel: input.agentRef?.agentId ?? intent.symbol,
+      botRunId: chain.runId,
+      orderIntentId: intent.id,
+      correlationId: chain.runId,
+      source: "paper",
+      payload: { status: "rejected", label: `${side} ${intent.symbol}`, detail: code },
+    });
     return { rejected: code };
   }
 
@@ -426,6 +471,50 @@ async function executePaper(
     { orderIntentId: intent.id },
   );
   await chain.finish("completed");
+  emitHqEvent(prisma, {
+    workspaceId: ws.id,
+    kind: "room_handoff",
+    stage: "reconcile_fill",
+    unitId: input.agentRef?.agentId ?? null,
+    unitLabel: input.agentRef?.agentId ?? intent.symbol,
+    botRunId: chain.runId,
+    orderIntentId: intent.id,
+    correlationId: chain.runId,
+    source: "paper",
+    payload: { fromRoom: "venue_execution", toRoom: "reconcile_fill", label: "Venue → Reconcile / Fill" },
+  });
+  emitHqEvent(prisma, {
+    workspaceId: ws.id,
+    kind: "broker_telemetry",
+    stage: "reconcile_fill",
+    queueStatus: "completed",
+    unitId: input.agentRef?.agentId ?? null,
+    unitLabel: input.agentRef?.agentId ?? intent.symbol,
+    botRunId: chain.runId,
+    orderIntentId: intent.id,
+    correlationId: chain.runId,
+    source: "paper",
+    payload: {
+      adapter: "paper",
+      environment: "paper",
+      operation: "fill",
+      status: "filled",
+      detail: `Paper ${side} ${qty.toFixed(4)} ${intent.symbol} @ $${px.toFixed(2)}`,
+    },
+  });
+  emitHqEvent(prisma, {
+    workspaceId: ws.id,
+    kind: "queue_state",
+    stage: "reconcile_fill",
+    queueStatus: "completed",
+    unitId: input.agentRef?.agentId ?? null,
+    unitLabel: input.agentRef?.agentId ?? intent.symbol,
+    botRunId: chain.runId,
+    orderIntentId: intent.id,
+    correlationId: chain.runId,
+    source: "paper",
+    payload: { status: "completed", label: `${side} ${intent.symbol}`, detail: "Paper fill recorded" },
+  });
   await prisma.auditEvent.create({
     data: { userId: ws.userId, action: "order_executed", metaJson: json({ orderIntentId: intent.id, mode: "paper", px, qty }) },
   });
