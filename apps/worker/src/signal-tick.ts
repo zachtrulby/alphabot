@@ -21,6 +21,17 @@ import { MAX_QUOTE_AGE_MS, MAX_SPREAD_BPS, getQuote, type SignalMeta } from "./e
 
 export type SignalTickInput = { workspaceId: string; botInstanceId?: string | null; symbol?: string | null };
 
+/** Resolve lookback windows for `computeSignal`, with backwards-compatible defaults. */
+export function signalWindowsFromProfile(profile: { window1h?: number; window24h?: number }): {
+  window1h: number;
+  window24h: number;
+} {
+  return {
+    window1h: profile.window1h ?? 20,
+    window24h: profile.window24h ?? 10,
+  };
+}
+
 export async function processSignalTick(prisma: PrismaClient, executionQueue: Queue, input: SignalTickInput) {
   const ws = await prisma.workspace.findUnique({ where: { id: input.workspaceId } });
   if (!ws) return { skipped: "no_workspace" };
@@ -225,18 +236,30 @@ async function tickSymbol(
   const holding = live
     ? (live.book.positions.find((p) => p.symbol === symbol)?.quantity ?? 0) > 0
     : await paperHolding(prisma, ws.id, symbol);
+  const windows = signalWindowsFromProfile(profile);
   const sig = computeSignal({
     closes1h,
     closes24h,
     holding,
     entryK: profile.stdDevEntryMultiplier,
     sentiment: sentiment ? { score: sentiment.score, weight: profile.sentimentWeight } : undefined,
+    window1h: windows.window1h,
+    window24h: windows.window24h,
   });
   await chain.add(
     "FeatureVector",
     `σ-bands · z1h ${sig.z1h.toFixed(2)} · z24h ${sig.z24h.toFixed(2)}`,
-    `${closes1h.length} hourly and ${closes24h.length} daily bars. Entry when 1h price is ${profile.stdDevEntryMultiplier}σ below its 20-bar mean.`,
-    json({ z1h: sig.z1h, z24h: sig.z24h, sigma1h: sig.sigma1h, bars1h: closes1h.length, bars24h: closes24h.length, sentiment: sentiment?.score ?? null }),
+    `${closes1h.length} hourly and ${closes24h.length} daily bars. Entry when 1h price is ${profile.stdDevEntryMultiplier}σ below its ${windows.window1h}-bar mean.`,
+    json({
+      z1h: sig.z1h,
+      z24h: sig.z24h,
+      sigma1h: sig.sigma1h,
+      bars1h: closes1h.length,
+      bars24h: closes24h.length,
+      window1h: windows.window1h,
+      window24h: windows.window24h,
+      sentiment: sentiment?.score ?? null,
+    }),
   );
 
   // 3. Monte Carlo risk of a fully deployed budget

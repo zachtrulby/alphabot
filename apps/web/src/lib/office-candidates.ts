@@ -150,6 +150,8 @@ function blendConfigs(parents: StrategyProfile[], displayName: string): Strategy
     maxDrawdownPct: Math.min(12, Math.round(avg((p) => p.maxDrawdownPct) * 10) / 10),
     stdDevEntryMultiplier: Math.round(avg((p) => p.stdDevEntryMultiplier) * 100) / 100,
     sentimentWeight: Math.round(avg((p) => p.sentimentWeight) * 100) / 100,
+    window1h: Math.round(avg((p) => p.window1h)),
+    window24h: Math.round(avg((p) => p.window24h)),
     slippageBps: Math.round(avg((p) => p.slippageBps)),
     feeBps: Math.round(avg((p) => p.feeBps)),
   };

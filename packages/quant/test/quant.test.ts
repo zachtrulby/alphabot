@@ -96,3 +96,40 @@ test("signal: buy on a 1h dip, hold when the daily trend is also down, sell on r
   assert.equal(computeSignal({ closes1h: reverted, closes24h: daily, holding: true, entryK: 1.5 }).action, "sell");
   assert.equal(computeSignal({ closes1h: [1, 2], closes24h: daily, holding: false, entryK: 1.5 }).action, "hold");
 });
+
+test("signal: custom window1h/window24h change z-scores vs defaults", () => {
+  const flat = Array.from({ length: 40 }, (_, i) => 50 + (i % 2 ? 0.1 : -0.1));
+  const dip = [...flat.slice(0, -1), 48.5];
+  const daily = Array.from({ length: 20 }, (_, i) => 50 + (i % 2 ? 0.5 : -0.5));
+
+  const defaults = computeSignal({ closes1h: dip, closes24h: daily, holding: false, entryK: 1.5 });
+  const custom = computeSignal({
+    closes1h: dip,
+    closes24h: daily,
+    holding: false,
+    entryK: 1.5,
+    window1h: 8,
+    window24h: 6,
+  });
+  assert.notEqual(defaults.z1h, custom.z1h);
+  assert.notEqual(defaults.z24h, custom.z24h);
+});
+
+test("signal: short series holds under default windows but can signal with a smaller window1h", () => {
+  // Default window1h=20 needs more than a handful of bars; a tiny window can still evaluate.
+  const short = [50, 50.1, 49.9, 50.05, 48.0];
+  const daily = Array.from({ length: 12 }, (_, i) => 50 + (i % 2 ? 0.5 : -0.5));
+  assert.equal(
+    computeSignal({ closes1h: short, closes24h: daily, holding: false, entryK: 1.5 }).action,
+    "hold",
+  );
+  const smallWindow = computeSignal({
+    closes1h: short,
+    closes24h: daily,
+    holding: false,
+    entryK: 1.5,
+    window1h: 5,
+    window24h: 5,
+  });
+  assert.equal(smallWindow.action, "buy");
+});

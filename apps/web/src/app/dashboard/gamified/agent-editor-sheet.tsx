@@ -546,6 +546,34 @@ export function AgentEditorSheet({
               />
             </label>
             <label className="label">
+              Window 1h
+              <input
+                className="input"
+                type="number"
+                min={5}
+                max={100}
+                value={config.window1h}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  patchConfig({ window1h: Number.isFinite(n) ? n : config.window1h });
+                }}
+              />
+            </label>
+            <label className="label">
+              Window 24h
+              <input
+                className="input"
+                type="number"
+                min={5}
+                max={100}
+                value={config.window24h}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  patchConfig({ window24h: Number.isFinite(n) ? n : config.window24h });
+                }}
+              />
+            </label>
+            <label className="label">
               RNG seed
               <input
                 className="input"

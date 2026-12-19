@@ -14,6 +14,8 @@ const profile: StrategyProfile = {
   maxDrawdownPct: 10,
   stdDevEntryMultiplier: 1.5,
   sentimentWeight: 0,
+  window1h: 20,
+  window24h: 10,
   slippageBps: 10,
   feeBps: 0,
 };
