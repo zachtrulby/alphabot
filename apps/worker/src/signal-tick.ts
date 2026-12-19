@@ -15,6 +15,7 @@ import { checkQuote, quoteAgeMs, quoteMid, quoteSpreadBps, type MarketDataPort }
 import type { Queue } from "bullmq";
 import { CardChain, json } from "./lib/cards.js";
 import { getActiveBroker, getMarketData } from "./lib/connections.js";
+import { emitHqEvent, hqSourceFromBotMode } from "./lib/hq-events.js";
 import { agentPaperPnlUsd, buildPolicyContext, loadLiveState, type LiveState } from "./lib/state.js";
 import { MAX_QUOTE_AGE_MS, MAX_SPREAD_BPS, getQuote, type SignalMeta } from "./execution.js";
 
@@ -251,6 +252,31 @@ async function tickSymbol(
 
   // 4. Signal
   await chain.add("Signal", `${sig.action.toUpperCase()}${sig.action === "hold" ? "" : ` · ${sig.urgency} urgency`}`, sig.reason, json(sig));
+  const hqSource = hqSourceFromBotMode(mode);
+  const unitId = c.agentId ?? c.botInstanceId;
+  const unitLabel = profile.name;
+  emitHqEvent(prisma, {
+    workspaceId: ws.id,
+    kind: "decision_trace",
+    stage: "quant_desk",
+    unitId,
+    unitLabel,
+    botRunId: chain.runId,
+    correlationId: chain.runId,
+    source: hqSource,
+    payload: {
+      unitId,
+      unitLabel,
+      quantId: unitId,
+      marketContext: { symbol, mid: quoteMid(quote), spreadBps: quoteSpreadBps(quote) },
+      inputs: { z1h: sig.z1h, z24h: sig.z24h, sigma1h: sig.sigma1h },
+      thesis: sig.reason,
+      signal: sig.action,
+      confidence: Math.min(1, Math.max(0, Math.abs(sig.z1h) / 3)),
+      action: sig.action === "hold" ? "skip" : "propose",
+      skipReason: sig.action === "hold" ? sig.reason : undefined,
+    },
+  });
   if (sig.action === "hold") {
     // Open lots: mark-to-market so Floor/Desk PnL moves between fills (no more $0 hold spam).
     if (mode === "paper" && c.agentId && c.agentVersionId) {
@@ -272,6 +298,18 @@ async function tickSymbol(
         console.warn("[worker] paper MTM dual-write failed", (e as Error).message);
       }
     }
+    emitHqEvent(prisma, {
+      workspaceId: ws.id,
+      kind: "queue_state",
+      stage: "quant_desk",
+      queueStatus: "completed",
+      unitId,
+      unitLabel,
+      botRunId: chain.runId,
+      correlationId: chain.runId,
+      source: hqSource,
+      payload: { status: "completed", label: `Hold ${symbol}`, detail: sig.reason },
+    });
     await chain.finish("completed");
     return { symbol, action: "hold", reason: sig.reason };
   }
@@ -324,6 +362,36 @@ async function tickSymbol(
       : decision.reason,
     json({ ...decision, notionalUsd: sizedNotional, unsizedNotionalUsd: notional }),
   );
+  emitHqEvent(prisma, {
+    workspaceId: ws.id,
+    kind: "room_handoff",
+    stage: "risk_boardroom",
+    unitId,
+    unitLabel,
+    botRunId: chain.runId,
+    correlationId: chain.runId,
+    source: hqSource,
+    payload: { fromRoom: "quant_desk", toRoom: "risk_boardroom", label: "Signal → Risk / Boardroom" },
+  });
+  emitHqEvent(prisma, {
+    workspaceId: ws.id,
+    kind: "decision_trace",
+    stage: "risk_boardroom",
+    unitId,
+    unitLabel,
+    botRunId: chain.runId,
+    correlationId: chain.runId,
+    source: hqSource,
+    payload: {
+      unitId,
+      unitLabel,
+      marketContext: { symbol, notionalUsd: sizedNotional },
+      riskVerdict: decision.ok ? "within_limits" : decision.code,
+      policyVerdict: decision.ok ? "pass" : decision.code,
+      action: decision.ok ? "approve" : "reject",
+      skipReason: decision.ok ? undefined : decision.reason,
+    },
+  });
   if (!decision.ok) {
     // Shadow: SHADOW_MODE is not a scoring reject — resolve priors and open a would-have lot.
     if (mode === "live_shadow" && decision.code === "SHADOW_MODE" && sizedNotional > 0) {
@@ -346,6 +414,18 @@ async function tickSymbol(
         console.warn("[worker] shadow score dual-write failed", (e as Error).message);
       }
     }
+    emitHqEvent(prisma, {
+      workspaceId: ws.id,
+      kind: "queue_state",
+      stage: "risk_boardroom",
+      queueStatus: "rejected",
+      unitId,
+      unitLabel,
+      botRunId: chain.runId,
+      correlationId: chain.runId,
+      source: hqSource,
+      payload: { status: "rejected", label: `${sig.action} ${symbol}`, detail: decision.code },
+    });
     await chain.finish("rejected");
     return { symbol, action: sig.action, blocked: decision.code };
   }
@@ -367,6 +447,31 @@ async function tickSymbol(
       botRunId: chain.runId,
       sizingJson: json({ signal }),
     },
+  });
+  emitHqEvent(prisma, {
+    workspaceId: ws.id,
+    kind: "room_handoff",
+    stage: "venue_execution",
+    unitId,
+    unitLabel,
+    botRunId: chain.runId,
+    orderIntentId: intent.id,
+    correlationId: chain.runId,
+    source: hqSource,
+    payload: { fromRoom: "risk_boardroom", toRoom: "venue_execution", label: "Boardroom → Venue / Execution" },
+  });
+  emitHqEvent(prisma, {
+    workspaceId: ws.id,
+    kind: "queue_state",
+    stage: "venue_execution",
+    queueStatus: "queued",
+    unitId,
+    unitLabel,
+    botRunId: chain.runId,
+    orderIntentId: intent.id,
+    correlationId: chain.runId,
+    source: hqSource,
+    payload: { status: "queued", label: `${sig.action} ${symbol}`, detail: "Awaiting execution worker" },
   });
   await chain.finish("working");
   await executionQueue.add("execute", { orderIntentId: intent.id }, { jobId: `${intent.id}-a1` });

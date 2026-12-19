@@ -12,4 +12,6 @@ export type {
   ShadowOpenLot,
   StrategyProfile,
   BotInstance,
+  HqEvent,
+  HqSimSession,
 } from "@prisma/client";

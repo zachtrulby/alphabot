@@ -145,10 +145,23 @@ test("compat: strategy-profiles activate route still present for lazy backfill",
   );
 });
 
-test("UX route inventory (Campus / Floor / Arena; mind-map forensic)", () => {
-  const expected = ["/dashboard/campus", "/dashboard/floor", "/dashboard/arena", "/dashboard/mind-map"];
-  assert.deepEqual(expected, ["/dashboard/campus", "/dashboard/floor", "/dashboard/arena", "/dashboard/mind-map"]);
+test("UX route inventory (Campus / Floor / Arena / HQ; mind-map forensic)", () => {
+  const expected = [
+    "/dashboard/campus",
+    "/dashboard/floor",
+    "/dashboard/hq",
+    "/dashboard/arena",
+    "/dashboard/mind-map",
+  ];
+  assert.deepEqual(expected, [
+    "/dashboard/campus",
+    "/dashboard/floor",
+    "/dashboard/hq",
+    "/dashboard/arena",
+    "/dashboard/mind-map",
+  ]);
   assert.equal(existsSync(join(repoRoot, "apps/web/src/app/dashboard/campus")), true);
   assert.equal(existsSync(join(repoRoot, "apps/web/src/app/dashboard/floor")), true);
+  assert.equal(existsSync(join(repoRoot, "apps/web/src/app/dashboard/hq")), true);
   assert.equal(existsSync(join(repoRoot, "apps/web/src/app/dashboard/mind-map")), true);
 });
