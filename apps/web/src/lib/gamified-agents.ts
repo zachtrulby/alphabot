@@ -4,7 +4,7 @@
  * Contracts: `@alphabot/core-domain` gamified-agents.
  */
 import type { StrategyProfile } from "@alphabot/core-domain";
-import { botModeToMetricMode, LEADERBOARD_MIN_DECISIONS } from "@alphabot/core-domain";
+import { botModeToMetricMode, LEADERBOARD_MIN_DECISIONS, strategyProfileSchema } from "@alphabot/core-domain";
 import type {
   AgentMetricSnapshot,
   LeaderboardRow,
@@ -179,6 +179,8 @@ export function blankStrategyConfig(name = "Custom agent"): StrategyProfile {
     maxDrawdownPct: 15,
     stdDevEntryMultiplier: 1.5,
     sentimentWeight: 0.2,
+    window1h: 20,
+    window24h: 10,
     slippageBps: 12,
     feeBps: 5,
   };
@@ -211,8 +213,6 @@ export function universeBudgetHint(opts: {
 }
 
 export function parseVersionConfig(raw: unknown): StrategyProfile | null {
-  if (!raw || typeof raw !== "object") return null;
-  const c = raw as StrategyProfile;
-  if (c.version !== 1 || !Array.isArray(c.symbols)) return null;
-  return c;
+  const parsed = strategyProfileSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
 }

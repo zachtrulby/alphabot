@@ -143,6 +143,8 @@ test("API body schemas accept presets-shaped config", () => {
     },
   });
   assert.equal(parsed.config.feeBps, 5);
+  assert.equal(parsed.config.window1h, 20);
+  assert.equal(parsed.config.window24h, 10);
   assert.equal(SCORE_FORMULA_VERSION, 1);
 
   const q = leaderboardQuerySchema.parse({ mode: "paper" });

@@ -7,6 +7,7 @@ import type { StrategyProfile } from "@alphabot/core-domain";
 import { strategyPresets } from "@alphabot/core-domain";
 import { api, errText } from "@/lib/api-client";
 import {
+  blankStrategyConfig,
   formatHitRate,
   formatUsd,
   metricModeLabel,
@@ -155,16 +156,7 @@ export function FloorClient() {
   function openModify(agent: FloorAgent) {
     const config =
       parseVersionConfig(agent.activeVersion?.config) ??
-      ({
-        version: 1,
-        name: agent.displayName,
-        symbols: ["BTC/USDT"],
-        timeframes: ["1h"],
-        monteCarloPaths: 2000,
-        maxNotionalUsd: 1000,
-        maxDailyOrders: 40,
-        maxDrawdownPct: 15,
-      } as StrategyProfile);
+      blankStrategyConfig(agent.displayName);
     setCreateSeed(null);
     setEditTarget({
       id: agent.id,
