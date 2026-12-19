@@ -637,6 +637,8 @@ function ReadinessStep(props: StepProps & { ws: Workspace | null }) {
         toMode={livePending ?? "live_limited"}
         budgetUsd={ws?.tradingBudgetUsd ?? null}
         lossLimitUsd={ws?.lossLimitUsd ?? null}
+        brokerEnvironment={ws?.liveReadiness.items.find((i) => i.code === "LIVE_BROKER")?.ok ? "live" : null}
+        brokerLabel="custodial brokerage"
         busy={liveBusy}
         onCancel={() => setLivePending(null)}
         onConfirm={() => void confirmLive()}

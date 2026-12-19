@@ -19,6 +19,7 @@
     "docker:down": "docker compose --env-file .env -f infra/docker-compose.yml down",
     "docker:sh": "docker compose --env-file .env -f infra/docker-compose.yml run --rm --entrypoint sh web",
     "live-beta": "docker compose --env-file .env -f infra/docker-compose.yml exec worker node apps/worker/dist/cli/live-beta.js",
+    "live-preflight": "docker compose --env-file .env -f infra/docker-compose.yml exec worker node apps/worker/dist/cli/live-preflight.js",
     "docs:preview": "npx --yes serve docs/site -l 4173"
   },
   "devDependencies": {

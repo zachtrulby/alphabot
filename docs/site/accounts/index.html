@@ -133,9 +133,28 @@
             free real-time vendors (including Alpaca IEX) when you want live quotes without going Live on orders.
           </p>
 
+          <h2>Path to live (funded custodial balance)</h2>
+          <ol>
+            <li>Paper first — hire a quant and clear the paper hit-rate floor (Connect checklist).</li>
+            <li>Validate a <strong>paper/sandbox</strong> broker connection with a place+cancel test order.</li>
+            <li>Operator enables live beta: <code>npm run live-beta -- enable you@example.com</code>.</li>
+            <li>
+              Fund the broker’s <strong>live</strong> account and connect <strong>live</strong> API keys (Alpaca Live
+              or Webull live). Paper keys alone cannot enable Live.
+            </li>
+            <li>
+              Optional dry-run: <code>npm run live-preflight -- you@example.com</code> (read-only; no orders).
+            </li>
+            <li>
+              Connect → checklist green → <strong>Live (limited)…</strong> → confirm → Start bot. Kill switch cancels
+              open bot orders; it does not flatten positions.
+            </li>
+          </ol>
+
           <p class="docs-callout" role="note">
             <strong>Live stays gated.</strong> Stored broker credentials prepare a later path. Enabling Live still
-            requires the Connect checklist, kill switch off, and an explicit “Are you sure?” confirmation.
+            requires the Connect checklist (including a validated <strong>live</strong> brokerage connection), kill
+            switch off, operator live-beta, and an explicit “Are you sure?” confirmation.
           </p>
 
           <nav class="docs-pager" aria-label="Continue reading">

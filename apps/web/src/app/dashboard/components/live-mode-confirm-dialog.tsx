@@ -5,6 +5,9 @@ type Props = {
   toMode: "live_limited" | "live_full";
   budgetUsd: number | null;
   lossLimitUsd: number | null;
+  /** "live" | "sandbox" | null — which brokerage API orders will hit. */
+  brokerEnvironment?: string | null;
+  brokerLabel?: string | null;
   busy?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
@@ -14,6 +17,9 @@ type Props = {
 export function LiveModeConfirmDialog(props: Props) {
   if (!props.open) return null;
   const label = props.toMode === "live_full" ? "Live (full)" : "Live (limited)";
+  const env = props.brokerEnvironment ?? "live";
+  const isLiveApi = env === "live";
+  const venue = props.brokerLabel ? `${props.brokerLabel} (${env})` : isLiveApi ? "your live brokerage account" : `your ${env} brokerage API`;
   return (
     <div className="live-confirm-backdrop" role="presentation" onClick={props.onCancel}>
       <div
@@ -28,15 +34,18 @@ export function LiveModeConfirmDialog(props: Props) {
         </h2>
         <p>
           You are about to switch to <strong>{label}</strong>. Quant bots will place{" "}
-          <strong>real orders</strong> in your connected brokerage account under your budget and loss limit.
+          <strong>{isLiveApi ? "real orders with live buying power" : "orders"}</strong> via {venue} under your budget
+          and loss limit.
         </p>
         <ul className="muted" style={{ paddingLeft: "1.1rem", fontSize: "0.9rem" }}>
+          <li>Broker API: {isLiveApi ? "Live (real money)" : env}</li>
           <li>Budget: {props.budgetUsd != null ? `$${props.budgetUsd}` : "not set"}</li>
           <li>Loss limit: {props.lossLimitUsd != null ? `$${props.lossLimitUsd}` : "not set"}</li>
           <li>Paper and shadow stay available — you can switch back anytime.</li>
         </ul>
         <p className="warn" style={{ fontSize: "0.9rem" }}>
-          Only continue if you intend to trade live with your quant bots.
+          Only continue if you intend to trade live with your quant bots
+          {isLiveApi ? " and a funded custodial balance" : ""}.
         </p>
         <div className="row" style={{ justifyContent: "flex-end", gap: "0.5rem", marginTop: "1rem" }}>
           <button className="btn btn-ghost" type="button" disabled={props.busy} onClick={props.onCancel}>

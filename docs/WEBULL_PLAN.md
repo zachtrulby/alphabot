@@ -84,16 +84,9 @@ Key rules:
 
 ---
 
-## 4. Current gaps in the codebase
+## 4. Historical gaps (resolved in W0–W9)
 
-| Gap | Where | Risk |
-|---|---|---|
-| Live modes mark intents `executed` without placing any order | `apps/worker/src/index.ts` (execution worker) | Misleading state if someone selects `live_limited` today |
-| `tradingBudgetUsd` is stored but not enforced | `packages/core-domain/src/policy.ts`, execution worker | No dollar cap on live trading |
-| `VenuePort` only has `getBalances` | `packages/venues/src/types.ts` | Cannot trade |
-| `venueKind: "broker"` maps to a mock | `packages/venues/src/factory.ts` | — |
-| Strategy presets are crypto pairs (`BTC/USDT`) | `packages/core-domain/src/strategy-profile.ts` | Symbols invalid for Webull equities |
-| Policy context passes `currentDrawdownPct: 0`, `openNotionalUsd: 0` | worker + `order-intents` route | Caps on drawdown and exposure are not real |
+The table below described the pre-Webull codebase. All items are closed; see §13.1 for where the fixes live. Remaining work is real-key soak (Alpaca live / Webull sandbox), not contract stubs.
 
 ---
 
@@ -373,9 +366,9 @@ Rejects produce an `ErrorOrReject` card with the policy code, so users see trade
 
 | Stage | Mode | Exit criteria |
 |---|---|---|
-| 0. Fail closed | — | Live modes reject with `BROKER_NOT_CONFIGURED` instead of marking executed |
+| 0. Fail closed | — | Live modes reject with `BROKER_NOT_CONFIGURED` / `LIVE_BROKER_REQUIRED` instead of marking executed |
 | 1. Sandbox read | sandbox, `paper` | Wizard connects; balances, positions, quotes shown |
-| 2. Sandbox trading | sandbox, `live_limited` | 1 week of autonomous sandbox trading: zero duplicate orders, every intent reconciled, mind map complete |
+| 2. Sandbox trading | sandbox validate + test order; optional `live_shadow` | Sandbox permission proven via place+cancel test order; shadow reasons on real quotes without sending orders. Autonomous `live_limited` requires a **live** brokerage connection (`LIVE_BROKER` readiness) — it no longer targets paper/sandbox APIs |
 | 3. Live shadow | live keys, `live_shadow` | Bot reasons on live data for ≥ 3 trading days; no orders sent |
 | 4. Live limited | live keys, `live_limited`, $100 budget | Kill switch tested live (cancels open orders); loss limit tested in sandbox |
 | 5. Widen | user raises budget | Only after reviewing stage 4 performance cards |
@@ -405,7 +398,7 @@ All ten milestones are implemented and tested against the mock broker and mock f
 
 | Phase | Status | Where it lives |
 |---|---|---|
-| W0 | Done. 17 ordered policy rules; live modes fail closed (`BROKER_NOT_CONFIGURED`, `LIVE_TRADING_DISABLED`, `BUDGET_REQUIRED`, `MARKET_CLOSED`); operator-only live-beta gate | `core-domain/src/policy.ts`, `apps/worker/src/cli/live-beta.ts` |
+| W0 | Done. 17 ordered policy rules; live modes fail closed (`BROKER_NOT_CONFIGURED`, `LIVE_TRADING_DISABLED`, `BUDGET_REQUIRED`, `MARKET_CLOSED`); `LIVE_BROKER` readiness + prefer live connection; operator-only live-beta gate; `live-preflight` CLI | `core-domain/src/policy.ts`, `core-domain/src/live-readiness.ts`, `apps/worker/src/cli/live-beta.ts`, `apps/worker/src/cli/live-preflight.ts` |
 | W1 | Done. Shared contract suite passes against the mock broker and, over HTTP, the sidecar | `packages/venues/src/broker-port.ts`, `contract-tests/` |
 | W2 | Done, except the gRPC events subscriber: the reconciler polls order detail (the SDK documents it as authoritative). Token-bucket rate limit per App Key | `services/broker-sidecar/` |
 | W3 | Done. Wizard: risk questionnaire, budget and loss limit, free data feeds, connect, 2FA token wait, cash-account pick, validation with sandbox test order, strategy, readiness checklist | `apps/web/src/app/dashboard/connect/webull/`, `api/v1/broker/*`, `api/v1/market-data/*`, `api/v1/risk-profile` |
@@ -420,13 +413,24 @@ Multi-user extension points already in place: credentials, adapter and environme
 
 ### 13.2 Runbook: first custodial account
 
-1. `npm run docker:up` (set `SIDECAR_TOKEN`, `ENCRYPTION_KEY`, `AUTH_SECRET` in `.env`).
-2. Register, open **Connect Webull**, complete steps 1–3 (questionnaire, $100 budget and loss limit, Alpaca and/or Tiingo keys).
-3. Connect Webull **sandbox** keys, approve the login in the Webull app, pick the cash account, run **Validate + test order**.
-4. Pick an equity preset, switch to **Shadow**, start the bot, and review mind-map runs for at least 3 trading days (stage 3). New traders also need 7 days since the sandbox test.
-5. Operator enables the beta: `npm run live-beta -- enable you@example.com`.
-6. Connect the **live** Webull keys (allowed only after the sandbox test), validate, then switch to **Live (limited)**.
-7. Test the kill switch on day one: it stops the bot and cancels open bot orders. `npm run live-beta -- disable you@example.com` drops the workspace back to paper.
+**Alpaca (primary custodial path):**
+
+1. `npm run docker:up` (set `SIDECAR_TOKEN`, `ENCRYPTION_KEY`, `AUTH_SECRET` in `.env`). Sidecar is optional for Alpaca-only.
+2. Register → Getting Started (optional Alpaca **paper** keys) → hire a quant on paper until paper proof clears (≥50% hit-rate, n≥30).
+3. **Connect**: risk questionnaire, $100 budget + loss limit, market data (Alpaca IEX auto-seeds when Alpaca broker keys are saved).
+4. Connect Alpaca **paper** keys → **Validate + test order** (proves trading permission).
+5. Operator: `npm run live-beta -- enable you@example.com`.
+6. Fund the Alpaca **live** account. Create **Live** API Key ID/Secret (separate from paper). Connect them in Connect → Alpaca → Environment **Live** → validate (no live test order).
+7. Dry-run: `npm run live-preflight -- you@example.com` — must print `READY` (read-only balance ping; no orders).
+8. Connect checklist green → **Live (limited)…** → confirm → **Start bot**.
+9. Day one: test **Kill on** (cancels open bot orders; does not flatten). `npm run live-beta -- disable you@example.com` forces paper.
+
+**Webull (sidecar path):**
+
+1. Same docker/env as above (`SIDECAR_TOKEN` required).
+2. Connect Webull **sandbox** keys, approve 2FA in the Webull app, pick the **cash** account, **Validate + test order**.
+3. Paper proof + operator live-beta as above.
+4. Connect **live** Webull keys, validate, `npm run live-preflight -- you@example.com`, then **Live (limited)…**.
 
 ---
 
