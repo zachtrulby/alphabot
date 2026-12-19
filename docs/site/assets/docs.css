@@ -319,6 +319,41 @@ code {
   }
 }
 
+.docs-showcase-grid {
+  display: grid;
+  gap: 1.25rem;
+  margin: 1.25rem 0 1.75rem;
+}
+
+.docs-showcase-figure {
+  margin: 0;
+  padding: 0;
+}
+
+.docs-showcase-figure img,
+.docs-showcase-figure video {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--brass) 28%, var(--border));
+  background: var(--ink);
+}
+
+.docs-showcase-figure figcaption {
+  margin-top: 0.45rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.docs-showcase-trailer {
+  margin: 1rem 0 1.75rem;
+}
+
+.docs-body--wide {
+  max-width: 52rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .docs-ticker-track,
   .docs-body,

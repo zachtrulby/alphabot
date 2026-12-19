@@ -20,10 +20,15 @@
     "docker:sh": "docker compose --env-file .env -f infra/docker-compose.yml run --rm --entrypoint sh web",
     "live-beta": "docker compose --env-file .env -f infra/docker-compose.yml exec worker node apps/worker/dist/cli/live-beta.js",
     "live-preflight": "docker compose --env-file .env -f infra/docker-compose.yml exec worker node apps/worker/dist/cli/live-preflight.js",
-    "docs:preview": "npx --yes serve docs/site -l 4173"
+    "docs:preview": "npx --yes serve docs/site -l 4173",
+    "showcase:seed": "node --env-file=.env scripts/showcase/seed-demo.mjs",
+    "showcase:capture": "node --env-file=.env scripts/showcase/capture.mjs",
+    "showcase:trailer": "bash scripts/showcase/assemble-trailer.sh"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",
+    "playwright": "^1.66.1",
+    "tsx": "^4.23.16",
     "typescript": "^5.7.3"
   }
 }

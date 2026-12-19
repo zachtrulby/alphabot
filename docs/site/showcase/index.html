@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Product showcase · Alphabot Docs</title>
+    <meta
+      name="description"
+      content="Ticker House product showcase: paper setup, Campus, Trading Floor, Live Desk, and HQ Simulation Lab."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;600;700&family=Outfit:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../assets/docs.css" />
+  </head>
+  <body>
+    <div class="docs-shell">
+      <div class="docs-ticker" aria-hidden="true">
+        <div class="docs-ticker-track">
+          <span>Paper first</span><span>Skip is valid</span><span>Hire Basic</span
+          ><span>Multi-quant Floor</span><span>HQ Simulation Lab</span><span>Live stays gated</span>
+          <span>Paper first</span><span>Skip is valid</span><span>Hire Basic</span
+          ><span>Multi-quant Floor</span><span>HQ Simulation Lab</span><span>Live stays gated</span>
+        </div>
+      </div>
+
+      <header class="docs-header">
+        <div>
+          <p class="docs-kicker">Alphabot · Ticker House</p>
+          <a class="docs-brand" href="../">Docs</a>
+          <p class="docs-lede">
+            Screenshots and trailer from a seeded paper workspace — no live broker keys required.
+          </p>
+        </div>
+        <div class="docs-header-actions">
+          <nav class="docs-nav" aria-label="Docs">
+            <a class="docs-nav-link" href="../">Overview</a>
+            <a class="docs-nav-link" href="../accounts/">Broker accounts</a>
+            <a class="docs-nav-link" href="../floor/">Trading Floor</a>
+            <a class="docs-nav-link" href="../trades/">Trade kinds</a>
+            <a class="docs-nav-link is-active" href="./" aria-current="page">Showcase</a>
+          </nav>
+        </div>
+      </header>
+
+      <div class="docs-body docs-body--wide">
+        <article class="docs-article">
+          <h1>Product showcase</h1>
+          <p>
+            Alphabot is paper-first: register into a ~$100k sim portfolio, skip the broker if you want, hire quants on
+            the Floor, then watch decision traces and HQ handoffs. Live custodial trading stays opt-in.
+          </p>
+
+          <h2>Trailer</h2>
+          <figure class="docs-showcase-figure docs-showcase-trailer">
+            <video controls playsinline preload="metadata" poster="../assets/showcase/02-ticker-house-campus.png">
+              <source src="../assets/showcase/alphabot-product-trailer.webm" type="video/webm" />
+              <source src="../assets/showcase/alphabot-product-trailer.mp4" type="video/mp4" />
+            </video>
+            <figcaption>
+              ~60s walkthrough: easy paper setup → Campus → Floor → Live desk → HQ Simulation Lab.
+            </figcaption>
+          </figure>
+
+          <h2>Screens</h2>
+          <div class="docs-showcase-grid">
+            <figure class="docs-showcase-figure">
+              <img
+                src="../assets/showcase/01-easy-setup.png"
+                alt="Getting Started: optional broker step with Skip recommended, paper mode, ~$100k sim"
+                width="1440"
+                height="900"
+                loading="lazy"
+              />
+              <figcaption>Easy setup — paper first, Skip is valid, no broker keys required.</figcaption>
+            </figure>
+            <figure class="docs-showcase-figure">
+              <img
+                src="../assets/showcase/02-ticker-house-campus.png"
+                alt="Ticker House campus map with lit plaques for Boardroom, Office, Floor, and HQ"
+                width="1440"
+                height="900"
+                loading="lazy"
+              />
+              <figcaption>Ticker House Campus — firm HQ map with live peeks.</figcaption>
+            </figure>
+            <figure class="docs-showcase-figure">
+              <img
+                src="../assets/showcase/03-trading-floor.png"
+                alt="Trading Floor with multiple running paper quants, sparklines, and hire controls"
+                width="1440"
+                height="900"
+                loading="lazy"
+              />
+              <figcaption>Trading Floor — multi-quant desks, PnL sparks, Hire / Modify / Fire.</figcaption>
+            </figure>
+            <figure class="docs-showcase-figure">
+              <img
+                src="../assets/showcase/04-live-quant-desk.png"
+                alt="Live quant desk with chart, trade tape, PnL, and decision strip"
+                width="1440"
+                height="1100"
+                loading="lazy"
+              />
+              <figcaption>Live desk — chart, tape, PnL, and structured Why decision strip.</figcaption>
+            </figure>
+            <figure class="docs-showcase-figure">
+              <img
+                src="../assets/showcase/05-trading-hq-sim-lab.png"
+                alt="HQ Simulation Lab with room handoffs, event queue, and decision thoughts"
+                width="1440"
+                height="1600"
+                loading="lazy"
+              />
+              <figcaption>
+                Trading HQ &amp; Simulation Lab — animated room handoffs, event queue, decision-unit thoughts.
+              </figcaption>
+            </figure>
+          </div>
+
+          <p class="docs-callout" role="note">
+            <strong>Re-record locally.</strong> With Postgres + Redis and a built web app:
+            <code>npm run showcase:seed</code> → start web →
+            <code>npm run showcase:capture</code> →
+            <code>npm run showcase:trailer</code>. Details in
+            <code>scripts/showcase/README.md</code>.
+          </p>
+
+          <nav class="docs-pager" aria-label="Continue reading">
+            <a href="../floor/">
+              <span class="docs-pager-label">Back</span>
+              <strong>Trading Floor</strong>
+            </a>
+            <a class="docs-pager-next" href="../trades/">
+              <span class="docs-pager-label">Next</span>
+              <strong>Trade kinds</strong>
+            </a>
+          </nav>
+        </article>
+      </div>
+
+      <footer class="docs-footer">
+        <a href="../">Docs home</a>
+        <span aria-hidden="true">·</span>
+        <a href="../accounts/">Accounts</a>
+        <span aria-hidden="true">·</span>
+        <a href="../floor/">Floor</a>
+        <span aria-hidden="true">·</span>
+        <a href="../trades/">Trades</a>
+        <span aria-hidden="true">·</span>
+        <a href="./">Showcase</a>
+        <span aria-hidden="true">·</span>
+        <a href="https://github.com/zachtrulby/alphabot">GitHub</a>
+      </footer>
+    </div>
+  </body>
+</html>

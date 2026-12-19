@@ -6,6 +6,25 @@ Money stays with the broker. Alphabot holds encrypted API credentials, respects 
 
 ---
 
+## Showcase
+
+Paper-first path from novice setup to multi-quant desks and HQ Simulation Lab — no live broker keys required.
+
+![Ticker House Campus](media/showcase/02-ticker-house-campus.png)
+
+| Screen | Preview |
+|---|---|
+| Easy paper setup | [Getting Started](media/showcase/01-easy-setup.png) |
+| Trading Floor | [Floor](media/showcase/03-trading-floor.png) |
+| Live Quant Desk | [Desk](media/showcase/04-live-quant-desk.png) |
+| HQ · Simulation Lab | [HQ](media/showcase/05-trading-hq-sim-lab.png) |
+
+**Trailer** (~60s): [`media/showcase/alphabot-product-trailer.mp4`](media/showcase/alphabot-product-trailer.mp4) · also on the [docs showcase](https://zachtrulby.github.io/alphabot/showcase/) (WebM + stills).
+
+Re-record: `npm run showcase:seed` → start web → `npm run showcase:capture` → `npm run showcase:trailer` (see [`scripts/showcase/README.md`](scripts/showcase/README.md)).
+
+---
+
 ## Getting started
 
 ```bash
@@ -39,6 +58,7 @@ Authenticated home is the **Ticker House** campus map. Rooms map who decides and
 | **Campus** | `/dashboard/campus` | HQ map — enter rooms |
 | **Trading Floor** | `/dashboard/floor` | Running quants · Hire / Modify / Fire · open a desk |
 | **Live Desk** | `/dashboard/floor/[id]` | One quant: chart, tape, PnL, Why |
+| **HQ / Sim Lab** | `/dashboard/hq` | Event queue · decision thoughts · animated handoffs |
 | **Manager’s Office** | `/dashboard/floor/office` | Board reports · hiring candidates |
 | **Boardroom** | `/dashboard/committee` | Steering evals · HR proposals |
 | **Wall of Legacies** | `/dashboard/legacies` | Fired quants — soft-archived, recoverable |

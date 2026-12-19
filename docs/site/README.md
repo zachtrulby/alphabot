@@ -9,6 +9,7 @@ Static Ticker House docs site. Deployed from this folder to
 | `/accounts/` | Alpaca · Webull · Skip |
 | `/floor/` | Trading Floor get-started |
 | `/trades/` | Paper vs Live · holds/fills |
+| `/showcase/` | Product trailer + UX screenshots |
 
 **Local preview:** from repo root, `npm run docs:preview` → http://127.0.0.1:4173
 
