@@ -19,7 +19,7 @@ Paper-first path from novice setup to multi-quant desks and HQ Simulation Lab �
 | Live Quant Desk | [Desk](media/showcase/04-live-quant-desk.png) |
 | HQ · Simulation Lab | [HQ](media/showcase/05-trading-hq-sim-lab.png) |
 
-**Trailer** (~57s): [`media/showcase/alphabot-product-trailer.mp4`](media/showcase/alphabot-product-trailer.mp4) · also on the [docs showcase](https://zachtrulby.github.io/alphabot/showcase/) (WebM + stills).
+**Trailer** (~60s): [`media/showcase/alphabot-product-trailer.mp4`](media/showcase/alphabot-product-trailer.mp4) · also on the [docs showcase](https://zachtrulby.github.io/alphabot/showcase/) (WebM + stills).
 
 Re-record: `npm run showcase:seed` → start web → `npm run showcase:capture` → `npm run showcase:trailer` (see [`scripts/showcase/README.md`](scripts/showcase/README.md)).
 
