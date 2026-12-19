@@ -50,6 +50,31 @@ Paper-first: hire seeds never auto-promote Live. HR hire/fire stays propose-unti
 
 Pure helpers: `@alphabot/core-domain` (`summarizeOutcomes`, `computeAgentScore`, `botRunAttributionSchema`) and `@alphabot/quant` (`scoreBacktestMetrics`, `shadowMarkPnl`, `realizedPnlForLongClose`).
 
+## Paper progression (Epic #46 Phase 1)
+
+Deterministic XP / rank, win streaks, milestone badges, and marketplace graduation gates are derived **only** from verified `AgentTradeOutcome` rows (+ optional `AgentMetricSnapshot` rollups and active `AgentVersion.configHash`). No Prisma columns were added; compute on read via `computeAgentProgression` / `summarizeProgression` in `@alphabot/core-domain`.
+
+| Surface | Payload |
+|---------|---------|
+| Floor card | Compact `progression` summary on `GET /api/v1/floor` |
+| Quant desk | Full `progression` on `GET /api/v1/agents/:id` and `GET /api/v1/agents/:id/progression?mode=` |
+
+### Rank ladder
+
+`Rookie → Apprentice → Contender → Proven → Floor Elite` from XP (trades, hits, profit, consistency, drawdown discipline).
+
+### Graduation gates (marketplace eligibility)
+
+| Gate | Target |
+|------|--------|
+| Verified closed trades | ≥ `LIVE_MIN_PAPER_DECISIONS` (30) |
+| Hit-rate | ≥ `HIRE_MIN_HIT_RATE` (55%) |
+| Net PnL | > 0 |
+| Max drawdown | ≤ 15% of peak cumulative equity |
+| Version provenance | Active version has non-empty `configHash` |
+
+All five must pass for `marketplaceEligible` (Phase 3 reuses this checklist).
+
 ## Runtime binding
 
 - `BotInstance.agentVersionId` set on Agent version activate (and kept in sync on signal ticks)

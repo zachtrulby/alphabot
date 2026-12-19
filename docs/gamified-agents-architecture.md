@@ -171,8 +171,11 @@ All routes are workspace-scoped via session (same as `/api/v1/workspace`). JSON 
 |--------|------|---------|
 | `GET` | `/api/v1/agents/:id/metrics?mode=&window=` | Snapshots for one agent |
 | `GET` | `/api/v1/agents/:id/outcomes?mode=&cursor=` | Ledger page (QA / explainability) |
+| `GET` | `/api/v1/agents/:id/progression?mode=` | XP / streaks / badges / marketplace graduation (Phase 1) |
 | `GET` | `/api/v1/leaderboard?mode=&window=&scope=` | Ranked rows |
 | `POST` | `/api/v1/agents/:id/metrics/recompute` | Ops/QA rebuild from ledger (idempotent) |
+
+Floor aggregate `GET /api/v1/floor` also embeds a compact `progression` summary per agent (additive; existing fields unchanged).
 
 **Leaderboard query**
 

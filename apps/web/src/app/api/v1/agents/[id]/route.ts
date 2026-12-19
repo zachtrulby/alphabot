@@ -8,6 +8,11 @@ import {
   serializeSnapshot,
   serializeVersion,
 } from "@/lib/agents";
+import {
+  DESK_PROGRESSION_OUTCOME_LIMIT,
+  buildAgentProgression,
+  progressionModeForBotMode,
+} from "@/lib/progression";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -29,12 +34,32 @@ export async function GET(_req: Request, ctx: Ctx) {
       metricSnapshots: {
         orderBy: [{ metricMode: "asc" }, { window: "asc" }, { scopeKey: "asc" }],
       },
+      tradeOutcomes: {
+        orderBy: { resolvedAt: "desc" },
+        take: DESK_PROGRESSION_OUTCOME_LIMIT,
+        select: {
+          side: true,
+          hit: true,
+          pnlUsd: true,
+          resolvedAt: true,
+          metricMode: true,
+        },
+      },
     },
   });
   if (!agent) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const agentMetrics = agent.metricSnapshots.filter((s) => s.scopeKey === "");
   const versionMetrics = agent.metricSnapshots.filter((s) => s.scopeKey !== "");
+  const progressionMode = progressionModeForBotMode(ws.botMode);
+  const progression = buildAgentProgression({
+    metricMode: progressionMode,
+    outcomes: agent.tradeOutcomes,
+    snapshots: agent.metricSnapshots,
+    activeVersion: agent.activeVersion
+      ? { configHash: agent.activeVersion.configHash, version: agent.activeVersion.version }
+      : null,
+  });
 
   return NextResponse.json({
     id: agent.id,
@@ -48,6 +73,7 @@ export async function GET(_req: Request, ctx: Ctx) {
     versions: agent.versions.map(serializeVersion),
     metrics: agentMetrics.map(serializeSnapshot),
     versionMetrics: versionMetrics.map(serializeSnapshot),
+    progression,
     createdAt: agent.createdAt.toISOString(),
     updatedAt: agent.updatedAt.toISOString(),
   });
