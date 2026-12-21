@@ -36,8 +36,10 @@ services:
       SIDECAR_TOKEN: ${SIDECAR_TOKEN:?set SIDECAR_TOKEN in .env}
       SIDECAR_RATE_CAPACITY: ${SIDECAR_RATE_CAPACITY:-2}
       SIDECAR_RATE_PER_SEC: ${SIDECAR_RATE_PER_SEC:-1}
+      SIDECAR_LOG_DIR: /tmp/alphabot-logs
     tmpfs:
       - /tmp/alphabot-tokens:uid=1000,mode=0700
+      - /tmp/alphabot-logs:uid=1000,mode=0755
     networks:
       - internal
       - egress
