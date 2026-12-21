@@ -1,4 +1,5 @@
 import { quoteAgeMs, quoteSpreadBps, type Bar, type MarketDataPort, type Quote } from "../broker-port.js";
+import { selectMarketDataSources } from "./select-sources.js";
 
 export type QuoteSample = { source: string; symbol: string; lagMs: number; spreadBps: number; ok: boolean; error?: string };
 
@@ -17,13 +18,17 @@ export class CompositeMarketData implements MarketDataPort {
   readonly hasBidAsk: boolean;
 
   constructor(
-    private readonly sources: MarketDataPort[],
+    sources: MarketDataPort[],
     private readonly opts: { timeoutMs?: number; onSamples?: (s: QuoteSample[]) => void } = {},
   ) {
-    if (sources.length === 0) throw new Error("CompositeMarketData needs at least one source");
-    this.id = `composite(${sources.map((s) => s.id).join(",")})`;
-    this.hasBidAsk = sources.some((s) => s.hasBidAsk !== false);
+    // Defense in depth: never let Mock contaminate a composite that also has a real feed.
+    this.sources = selectMarketDataSources(sources);
+    if (this.sources.length === 0) throw new Error("CompositeMarketData needs at least one source");
+    this.id = `composite(${this.sources.map((s) => s.id).join(",")})`;
+    this.hasBidAsk = this.sources.some((s) => s.hasBidAsk !== false);
   }
+
+  private readonly sources: MarketDataPort[];
 
   async getQuoteDetailed(symbol: string): Promise<CompositeQuote> {
     const timeoutMs = this.opts.timeoutMs ?? 2500;

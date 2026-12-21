@@ -6,7 +6,14 @@ import { encryptSecret } from "@alphabot/core-domain/crypto";
 import { SidecarBroker } from "@alphabot/venues";
 import { prisma } from "@/lib/prisma";
 import { getWorkspaceForUser } from "@/lib/workspace";
-import { brokerFor, defaultAdapterFor, encryptionKeyOrThrow, publicConnection } from "@/lib/broker";
+import {
+  brokerFor,
+  defaultAdapterFor,
+  encryptionKeyOrThrow,
+  hasRealMarketDataConnection,
+  publicConnection,
+  revokeMockMarketDataConnections,
+} from "@/lib/broker";
 
 const postSchema = z.object({
   broker: z.enum(["alpaca", "webull", "mock"]),
@@ -93,11 +100,11 @@ export async function POST(req: Request) {
         data: { status: "pending", statusDetail: detail, lastValidatedAt: new Date() },
       });
       // Also stash the same keys as a market-data feed when missing (IEX quotes).
+      // A prior Mock feed must not block Alpaca — revoke Mock and create the real feed.
       if (payload.data.broker === "alpaca") {
-        const existingFeed = await prisma.venueConnection.count({
-          where: { workspaceId: ws.id, venueKind: "market_data", status: { not: "revoked" } },
-        });
-        if (existingFeed === 0) {
+        const hasReal = await hasRealMarketDataConnection(ws.id, key);
+        if (!hasReal) {
+          await revokeMockMarketDataConnections(ws.id, key);
           await prisma.venueConnection.create({
             data: {
               workspaceId: ws.id,

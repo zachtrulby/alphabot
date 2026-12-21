@@ -7,6 +7,7 @@ import {
   SidecarBroker,
   brokerFromConnectionRow,
   createMarketData,
+  selectMarketDataSources,
   sidecarEnvFromProcess,
   type BrokerPort,
   type MarketDataPort,
@@ -85,9 +86,10 @@ export async function getMarketData(
   }
   const brokerQuotes = await prisma.featureFlag.findUnique({ where: { workspaceId_key: { workspaceId, key: "broker_quotes" } } });
   if (brokerQuotes?.enabled && opts.broker instanceof SidecarBroker) sources.push(opts.broker);
-  if (sources.length === 0) return opts.allowMock ? new MockMarketData({ source: "mock" }) : null;
+  const selected = selectMarketDataSources(sources);
+  if (selected.length === 0) return opts.allowMock ? new MockMarketData({ source: "mock" }) : null;
 
-  return new CompositeMarketData(sources, {
+  return new CompositeMarketData(selected, {
     onSamples: (samples: QuoteSample[]) => {
       const rows = samples.filter((s) => s.ok);
       if (rows.length === 0) return;

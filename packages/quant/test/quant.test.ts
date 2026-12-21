@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { estimateDayRisk95 } from "../src/risk.js";
-import { edgeCoversCosts, estimateFillProbability, limitPriceFor, nextUrgency, roundToTick, sizeOrder } from "../src/pricing.js";
+import { edgeCoversCosts, estimateFillProbability, limitPriceFor, nextUrgency, roundToTick, sizeOrder, sizePaperOrder } from "../src/pricing.js";
 import { computeSignal } from "../src/signal.js";
 import { mulberry32 } from "../src/rng.js";
 
@@ -74,6 +74,65 @@ test("sizing: whole shares, price above budget, fractional fallback", () => {
   assert.ok(f.ok && f.mode === "fractional" && f.amountUsd === 100);
   const tiny = sizeOrder({ availableUsd: 4, limitPrice: 2, minOrderUsd: 5, fractionalEnabled: false });
   assert.equal(!tiny.ok && tiny.code, "BELOW_MINIMUM");
+});
+
+test("paper sizing: whole-share cash/budget parity with live $100 rules", () => {
+  const buy = sizePaperOrder({
+    side: "buy",
+    requestedNotionalUsd: 100,
+    fillPrice: 10.02,
+    cashUsd: 100,
+    tradingBudgetUsd: 100,
+    deployedCapitalUsd: 0,
+    heldQty: 0,
+    fractionalEnabled: false,
+    minOrderUsd: 5,
+  });
+  assert.ok(buy.ok);
+  assert.equal(buy.ok && buy.mode, "whole");
+  assert.equal(buy.ok && buy.quantity, 9);
+  assert.equal(buy.ok && buy.notionalUsd, 9 * 10.02);
+  assert.ok(buy.ok && buy.notionalUsd <= 100);
+
+  const fracOff = sizePaperOrder({
+    side: "buy",
+    requestedNotionalUsd: 100,
+    fillPrice: 62.14,
+    cashUsd: 100_000,
+    tradingBudgetUsd: 100,
+    deployedCapitalUsd: 0,
+    heldQty: 0,
+    fractionalEnabled: false,
+    minOrderUsd: 5,
+  });
+  assert.ok(fracOff.ok && fracOff.mode === "whole" && fracOff.quantity === 1 && fracOff.notionalUsd === 62.14);
+
+  const tooExpensive = sizePaperOrder({
+    side: "buy",
+    requestedNotionalUsd: 100,
+    fillPrice: 180,
+    cashUsd: 100,
+    tradingBudgetUsd: 100,
+    deployedCapitalUsd: 0,
+    heldQty: 0,
+    fractionalEnabled: false,
+    minOrderUsd: 5,
+  });
+  assert.equal(tooExpensive.ok, false);
+  assert.equal(!tooExpensive.ok && tooExpensive.code, "PRICE_ABOVE_BUDGET");
+
+  const sell = sizePaperOrder({
+    side: "sell",
+    requestedNotionalUsd: 100,
+    fillPrice: 12,
+    cashUsd: 7.82,
+    tradingBudgetUsd: 100,
+    deployedCapitalUsd: 90.18,
+    heldQty: 9,
+    fractionalEnabled: false,
+    minOrderUsd: 5,
+  });
+  assert.ok(sell.ok && sell.mode === "whole" && sell.quantity === 8);
 });
 
 test("edge must exceed costs", () => {

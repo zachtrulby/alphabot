@@ -6,12 +6,14 @@ import {
   type LiveReadinessItem,
 } from "@alphabot/core-domain";
 import { decryptSecret, encryptSecret } from "@alphabot/core-domain/crypto";
+import { marketDataPayloadSchema } from "@alphabot/core-domain";
 import {
   CompositeMarketData,
   MockMarketData,
   SidecarBroker,
   brokerFromConnectionRow,
   createMarketData,
+  selectMarketDataSources,
   sidecarEnvFromProcess,
   type BrokerPort,
   type MarketDataPort,
@@ -82,8 +84,47 @@ export async function workspaceMarketData(workspaceId: string, allowMock = true)
       // skip broken feed configs
     }
   }
-  if (sources.length === 0) return allowMock ? new MockMarketData({ source: "mock" }) : null;
-  return sources.length === 1 ? sources[0]! : new CompositeMarketData(sources);
+  const selected = selectMarketDataSources(sources);
+  if (selected.length === 0) return allowMock ? new MockMarketData({ source: "mock" }) : null;
+  return selected.length === 1 ? selected[0]! : new CompositeMarketData(selected);
+}
+
+/** Revoke stored Mock market-data rows when a real provider is connected. */
+export async function revokeMockMarketDataConnections(workspaceId: string, key = encryptionKeyOrThrow()): Promise<number> {
+  const rows = await prisma.venueConnection.findMany({
+    where: { workspaceId, venueKind: "market_data", status: { in: ["validated", "pending", "error"] } },
+  });
+  let revoked = 0;
+  for (const row of rows) {
+    try {
+      const payload = marketDataPayloadSchema.parse(JSON.parse(decryptSecret(row.encryptedPayload, key)));
+      if (payload.vendor !== "mock") continue;
+      await prisma.venueConnection.update({
+        where: { id: row.id },
+        data: { status: "revoked", statusDetail: "Superseded by a real market-data provider" },
+      });
+      revoked += 1;
+    } catch {
+      // skip undecryptable / non-mock rows
+    }
+  }
+  return revoked;
+}
+
+/** True when the workspace already has a non-Mock market-data connection. */
+export async function hasRealMarketDataConnection(workspaceId: string, key = encryptionKeyOrThrow()): Promise<boolean> {
+  const rows = await prisma.venueConnection.findMany({
+    where: { workspaceId, venueKind: "market_data", status: { not: "revoked" } },
+  });
+  for (const row of rows) {
+    try {
+      const payload = marketDataPayloadSchema.parse(JSON.parse(decryptSecret(row.encryptedPayload, key)));
+      if (payload.vendor !== "mock") return true;
+    } catch {
+      // skip
+    }
+  }
+  return false;
 }
 
 export type ReadinessItem = LiveReadinessItem;

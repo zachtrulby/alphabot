@@ -1,7 +1,7 @@
 import { auth } from "@/auth";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { isLiveMode, riskProfileSchema, validateLossLimit, type BotMode } from "@alphabot/core-domain";
+import { isLiveMode, paperStartingCashUsd, riskProfileSchema, validateLossLimit, type BotMode } from "@alphabot/core-domain";
 import { prisma } from "@/lib/prisma";
 import { getWorkspaceForUser } from "@/lib/workspace";
 import { liveReadiness } from "@/lib/broker";
@@ -127,6 +127,19 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "No updatable fields" }, { status: 400 });
   }
   const updated = await prisma.workspace.update({ where: { id: ws.id }, data });
+
+  // Keep an idle paper book aligned with the trading budget so paper fidelity matches live cash rules.
+  if (data.tradingBudgetUsd != null) {
+    const paper = await prisma.paperPortfolio.findUnique({ where: { workspaceId: ws.id } });
+    const positions = (paper?.positions as unknown[] | null) ?? [];
+    if (paper && positions.length === 0) {
+      await prisma.paperPortfolio.update({
+        where: { id: paper.id },
+        data: { cashUsd: paperStartingCashUsd(Number(updated.tradingBudgetUsd)) },
+      });
+    }
+  }
+
   const meta = JSON.parse(JSON.stringify({ ...data, confirm: b.confirm ?? false }));
   await prisma.auditEvent.create({
     data: { userId: session.user.id, action: "workspace_updated", metaJson: meta },

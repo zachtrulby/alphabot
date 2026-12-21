@@ -5,7 +5,12 @@ import { encryptSecret } from "@alphabot/core-domain/crypto";
 import { createMarketData, quoteAgeMs, quoteSpreadBps } from "@alphabot/venues";
 import { prisma } from "@/lib/prisma";
 import { getWorkspaceForUser } from "@/lib/workspace";
-import { encryptionKeyOrThrow, publicConnection } from "@/lib/broker";
+import {
+  encryptionKeyOrThrow,
+  hasRealMarketDataConnection,
+  publicConnection,
+  revokeMockMarketDataConnections,
+} from "@/lib/broker";
 
 const TEST_SYMBOL = "SPLG";
 
@@ -49,6 +54,15 @@ export async function POST(req: Request) {
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }
+
+  // Mock is for demo/dev only — refuse it once a real feed is already connected.
+  if (parsed.data.vendor === "mock" && (await hasRealMarketDataConnection(ws.id, key))) {
+    return NextResponse.json(
+      { error: "Mock market data cannot be added while a real market-data provider is connected. Revoke the real feed first." },
+      { status: 409 },
+    );
+  }
+
   const payloadJson = JSON.stringify(parsed.data);
 
   let status = "validated";
@@ -63,6 +77,12 @@ export async function POST(req: Request) {
     status = "error";
     statusDetail = (e as Error).message;
   }
+
+  // A validated real feed supersedes any leftover Mock connection from Getting Started.
+  if (status === "validated" && parsed.data.vendor !== "mock") {
+    await revokeMockMarketDataConnections(ws.id, key);
+  }
+
   const vc = await prisma.venueConnection.create({
     data: {
       workspaceId: ws.id,
