@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { formatHitRate, formatUsd } from "@/lib/gamified-agents";
 import type { AgentProgression } from "@/lib/progression";
 
 type Props = {
   progression: AgentProgression | null | undefined;
   loading?: boolean;
+  agentId?: string;
 };
 
 function MetricSpark({
@@ -47,7 +49,7 @@ function MetricSpark({
 }
 
 /** Desk panel: rank, streaks, badges, graduation gates, metric trajectory. */
-export function ProgressionPanel({ progression, loading }: Props) {
+export function ProgressionPanel({ progression, loading, agentId }: Props) {
   if (loading && !progression) {
     return (
       <section className="card prog-panel">
@@ -67,6 +69,9 @@ export function ProgressionPanel({ progression, loading }: Props) {
   const hitSeries = sample.map((p) => p.hitRate);
   const ddSeries = sample.map((p) => p.drawdownPct);
   const scoreSeries = sample.map((p) => p.score);
+  const mktHref = agentId
+    ? `/dashboard/marketplace?agentId=${encodeURIComponent(agentId)}`
+    : "/dashboard/marketplace";
 
   return (
     <section className="card prog-panel" aria-label="Paper progression">
@@ -78,11 +83,13 @@ export function ProgressionPanel({ progression, loading }: Props) {
           </p>
         </div>
         {graduation.marketplaceEligible ? (
-          <span className="prog-grad prog-grad--ok">Marketplace Eligible</span>
+          <Link href={mktHref} className="prog-grad prog-grad--ok mkt-pill-link">
+            Marketplace Eligible
+          </Link>
         ) : (
-          <span className="prog-grad">
+          <Link href={mktHref} className="prog-grad mkt-pill-link">
             Graduation {graduation.gatesPassed}/{graduation.gatesTotal}
-          </span>
+          </Link>
         )}
       </div>
 

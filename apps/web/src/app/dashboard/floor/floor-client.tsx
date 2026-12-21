@@ -26,6 +26,7 @@ import {
   type AgentEditorCreateSeed,
 } from "../gamified/agent-editor-sheet";
 import { ProgressionStrip } from "./components/progression-strip";
+import { QuantAvatar } from "../components/quant-avatar";
 import type { AgentProgressionSummary } from "@/lib/progression";
 
 type FloorAgent = AgentSummary & {
@@ -269,6 +270,9 @@ export function FloorClient() {
         <Link className="btn btn-ghost" href="/dashboard/legacies">
           Wall of Legacies →
         </Link>
+        <Link className="btn btn-ghost" href="/dashboard/marketplace">
+          Marketplace →
+        </Link>
       </div>
 
       {msg ? <p className="muted">{msg}</p> : null}
@@ -322,19 +326,28 @@ export function FloorClient() {
               >
                 <Link href={`/dashboard/floor/${agent.id}`} className="floor-card-link">
                   <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
-                    <div>
-                      <h2 style={{ margin: 0, fontSize: "1.05rem" }}>{agent.displayName}</h2>
-                      {live ? (
-                        <span className="ag-pill ag-pill--ok">
-                          <span className="mm-live-dot" style={{ marginRight: 4 }} />
-                          Live
+                    <div className="quant-avatar-row">
+                      <QuantAvatar
+                        id={agent.id}
+                        slug={agent.slug}
+                        name={agent.displayName}
+                        size={44}
+                        status={live ? "live" : "idle"}
+                      />
+                      <div>
+                        <h2 style={{ margin: 0, fontSize: "1.05rem" }}>{agent.displayName}</h2>
+                        {live ? (
+                          <span className="ag-pill ag-pill--ok">
+                            <span className="mm-live-dot" style={{ marginRight: 4 }} />
+                            Live
+                          </span>
+                        ) : (
+                          <span className="ag-pill">Idle</span>
+                        )}
+                        <span className={`ag-pill${modeLive ? " ag-pill--warm" : ""}`}>
+                          {metricModeLabel(lane)}
                         </span>
-                      ) : (
-                        <span className="ag-pill">Idle</span>
-                      )}
-                      <span className={`ag-pill${modeLive ? " ag-pill--warm" : ""}`}>
-                        {metricModeLabel(lane)}
-                      </span>
+                      </div>
                     </div>
                     <Spark values={agent.spark ?? []} />
                   </div>
@@ -355,7 +368,6 @@ export function FloorClient() {
                       " · waiting for ticks…"
                     )}
                   </div>
-                  <ProgressionStrip progression={agent.progression} />
                   <ul className="floor-tape-peek">
                     {peek.length === 0 ? (
                       <li className="muted">No recent activity</li>
@@ -379,6 +391,7 @@ export function FloorClient() {
                     )}
                   </ul>
                 </Link>
+                <ProgressionStrip progression={agent.progression} agentId={agent.id} />
                 <div className="row ag-card-actions">
                   <button
                     className="btn btn-ghost"

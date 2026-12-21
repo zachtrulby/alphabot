@@ -1,6 +1,7 @@
 "use client";
 
 import { formatHitRate, formatUsd } from "@/lib/gamified-agents";
+import { QuantAvatar } from "../../components/quant-avatar";
 
 export type PerformanceRow = {
   agentId: string;
@@ -54,6 +55,12 @@ export function RosterActions(props: {
                   <span className="cm-board-rank muted">
                     {r.rank != null ? `#${r.rank}` : "—"}
                   </span>
+                  <QuantAvatar
+                    id={r.agentId}
+                    name={r.displayName}
+                    size={36}
+                    status={r.isActive ? "live" : "idle"}
+                  />
                   <div>
                     <strong>{r.displayName}</strong>
                     {r.pendingHrAction ? (

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { filterHqEvents, type HqEvent, type HqQueueStatus, type HqRoom } from "@alphabot/core-domain";
+import { QuantAvatar } from "../../components/quant-avatar";
 
 const STAGES: Array<{ id: "" | HqRoom; label: string }> = [
   { id: "", label: "All stages" },
@@ -104,7 +105,15 @@ export function HqTraceInspector(props: { events: HqEvent[] }) {
             return (
               <li key={e.id} className="hq-trace-item">
                 <div className="hq-trace-top">
-                  <strong>{e.unitLabel ?? e.unitId ?? "Unit"}</strong>
+                  <span className="quant-avatar-inline">
+                    <QuantAvatar
+                      id={e.unitId}
+                      name={e.unitLabel}
+                      size={28}
+                      status="idle"
+                    />
+                    <strong>{e.unitLabel ?? e.unitId ?? "Unit"}</strong>
+                  </span>
                   <span className="hq-pill">{e.stage?.replace(/_/g, " ") ?? "—"}</span>
                   {p.signal ? <span className={`hq-pill hq-pill--sig hq-pill--${p.signal}`}>{p.signal}</span> : null}
                   {typeof p.confidence === "number" ? (

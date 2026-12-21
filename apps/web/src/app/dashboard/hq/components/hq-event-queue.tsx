@@ -1,6 +1,7 @@
 "use client";
 
 import type { HqEvent } from "@alphabot/core-domain";
+import { QuantAvatar } from "../../components/quant-avatar";
 
 function latestByCorrelation(events: HqEvent[]): HqEvent[] {
   const map = new Map<string, HqEvent>();
@@ -52,7 +53,12 @@ function QueueCol(props: {
             const payload = e.payload as { label?: string; detail?: string };
             return (
               <li key={e.id} className={`hq-queue-item hq-status--${e.queueStatus ?? "queued"}`}>
-                <strong>{payload.label ?? e.unitLabel ?? e.kind}</strong>
+                <span className="quant-avatar-inline">
+                  {e.unitId || e.unitLabel ? (
+                    <QuantAvatar id={e.unitId} name={e.unitLabel} size={24} status="idle" />
+                  ) : null}
+                  <strong>{payload.label ?? e.unitLabel ?? e.kind}</strong>
+                </span>
                 <span className="muted">{payload.detail ?? e.stage ?? e.queueStatus}</span>
               </li>
             );

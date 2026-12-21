@@ -100,6 +100,20 @@ export function CampusMap(props: { peek: CampusPeek }) {
             <i />
           </span>
         </ZonePlaque>
+
+        <ZonePlaque
+          href="/dashboard/marketplace"
+          title="Quants Marketplace"
+          subtitle="Listings · Tonics · Forbidden Scrolls"
+          peek={
+            quants > 0
+              ? `${quants} on floor · paper preview`
+              : "Paper listings · buffs · scrolls"
+          }
+          zoneClass="campus-zone--marketplace"
+        >
+          <span className="campus-mkt-glyph" aria-hidden />
+        </ZonePlaque>
       </div>
     </section>
   );

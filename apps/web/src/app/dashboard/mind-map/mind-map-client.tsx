@@ -515,6 +515,7 @@ export function MindMapClient({
           <div style={{ flex: 1, minWidth: 200 }}>
             <AgentChip
               name={activeAgent?.displayName ?? null}
+              agentId={activeAgent?.id ?? null}
               isActive={Boolean(activeAgent)}
               onEdit={() => setSheetOpen(true)}
             />

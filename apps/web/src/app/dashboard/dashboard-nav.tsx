@@ -10,6 +10,7 @@ export const DASHBOARD_PRIMARY_NAV = [
   { href: "/dashboard/hq", label: "HQ Live", match: "/dashboard/hq" },
   { href: "/dashboard/committee", label: "Boardroom", match: "/dashboard/committee" },
   { href: "/dashboard/legacies", label: "Legacies", match: "/dashboard/legacies" },
+  { href: "/dashboard/marketplace", label: "Marketplace", match: "/dashboard/marketplace" },
   { href: "/dashboard/arena", label: "Arena", match: "/dashboard/arena" },
   { href: "/dashboard/connect/webull", label: "Connect", match: "/dashboard/connect" },
 ] as const;

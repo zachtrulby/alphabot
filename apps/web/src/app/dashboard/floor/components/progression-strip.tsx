@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { AgentProgressionSummary } from "@/lib/progression";
 
 const BADGE_SHORT: Record<string, string> = {
@@ -13,15 +14,20 @@ const BADGE_SHORT: Record<string, string> = {
 
 type Props = {
   progression?: AgentProgressionSummary | null;
+  /** When set, Marketplace Eligible / gate pill links to the Quants Marketplace. */
+  agentId?: string;
 };
 
 /** Compact Floor-card progression: tier bar, streak, badges, graduation. */
-export function ProgressionStrip({ progression }: Props) {
+export function ProgressionStrip({ progression, agentId }: Props) {
   if (!progression) return null;
 
   const pct = Math.round(Math.min(1, Math.max(0, progression.progressPct)) * 100);
   const streak = progression.currentWinStreak;
   const form = progression.consistencyLabel;
+  const mktHref = agentId
+    ? `/dashboard/marketplace?agentId=${encodeURIComponent(agentId)}`
+    : "/dashboard/marketplace";
 
   return (
     <div className="prog-strip" aria-label="Quant progression">
@@ -29,11 +35,13 @@ export function ProgressionStrip({ progression }: Props) {
         <span className={`prog-tier prog-tier--${progression.tier}`}>{progression.tierLabel}</span>
         <span className="prog-xp muted">{progression.xp} XP</span>
         {progression.marketplaceEligible ? (
-          <span className="prog-grad prog-grad--ok">Marketplace Eligible</span>
+          <Link href={mktHref} className="prog-grad prog-grad--ok mkt-pill-link">
+            Marketplace Eligible
+          </Link>
         ) : (
-          <span className="prog-grad">
+          <Link href={mktHref} className="prog-grad mkt-pill-link">
             {progression.gatesPassed}/{progression.gatesTotal} gates
-          </span>
+          </Link>
         )}
       </div>
       <div

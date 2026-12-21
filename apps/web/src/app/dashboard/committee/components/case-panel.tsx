@@ -1,5 +1,7 @@
 "use client";
 
+import { QuantAvatar } from "../../components/quant-avatar";
+
 export type HrCase = {
   id: string;
   action: string;
@@ -52,10 +54,20 @@ export function CasePanel(props: {
     return (
       <section className="card cm-case">
         <p className="ag-kicker">HR proposal · President gate</p>
-        <h2 style={{ margin: "0.2rem 0 0.5rem", fontSize: "1.2rem", textTransform: "capitalize" }}>
-          {hr.action}
-          {hr.agentDisplayName ? ` · ${hr.agentDisplayName}` : ""}
-        </h2>
+        <div className="quant-avatar-inline" style={{ margin: "0.35rem 0 0.5rem" }}>
+          {hr.agentId || hr.agentDisplayName ? (
+            <QuantAvatar
+              id={hr.agentId}
+              name={hr.agentDisplayName}
+              size={40}
+              status="candidate"
+            />
+          ) : null}
+          <h2 style={{ margin: 0, fontSize: "1.2rem", textTransform: "capitalize" }}>
+            {hr.action}
+            {hr.agentDisplayName ? ` · ${hr.agentDisplayName}` : ""}
+          </h2>
+        </div>
         <p className="muted" style={{ margin: "0 0 0.75rem", fontSize: "0.85rem" }}>
           Status: {hr.status} · filed {new Date(hr.createdAt).toLocaleString()}
         </p>
@@ -102,10 +114,20 @@ export function CasePanel(props: {
   return (
     <section className="card cm-case">
       <p className="ag-kicker">Trading decision · board-owned</p>
-      <h2 style={{ margin: "0.2rem 0 0.5rem", fontSize: "1.2rem" }}>
-        {trading.kind}
-        {trading.agentDisplayName ? ` · ${trading.agentDisplayName}` : ""}
-      </h2>
+      <div className="quant-avatar-inline" style={{ margin: "0.35rem 0 0.5rem" }}>
+        {trading.agentId || trading.agentDisplayName ? (
+          <QuantAvatar
+            id={trading.agentId}
+            name={trading.agentDisplayName}
+            size={40}
+            status="idle"
+          />
+        ) : null}
+        <h2 style={{ margin: 0, fontSize: "1.2rem" }}>
+          {trading.kind}
+          {trading.agentDisplayName ? ` · ${trading.agentDisplayName}` : ""}
+        </h2>
+      </div>
       <p style={{ margin: "0 0 0.5rem" }}>{trading.summary}</p>
       {trading.detail ? (
         <p className="muted" style={{ margin: "0 0 0.75rem", whiteSpace: "pre-wrap" }}>
