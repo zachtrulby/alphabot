@@ -124,6 +124,78 @@ export function sizeOrder(input: {
   };
 }
 
+export type PaperSizingResult =
+  | { ok: true; quantity: number; notionalUsd: number; mode: "whole" | "fractional" }
+  | { ok: false; code: "PRICE_ABOVE_BUDGET" | "BELOW_MINIMUM" | "INSUFFICIENT_CASH" | "NOTHING_TO_SELL"; detail: string };
+
+/**
+ * Paper fills mirror live sizing: whole shares unless fractional is enabled, capped by
+ * requested notional, paper cash, and remaining trading budget.
+ */
+export function sizePaperOrder(input: {
+  side: "buy" | "sell";
+  requestedNotionalUsd: number;
+  fillPrice: number;
+  cashUsd: number;
+  tradingBudgetUsd: number | null;
+  deployedCapitalUsd: number;
+  heldQty: number;
+  fractionalEnabled: boolean;
+  minOrderUsd: number;
+}): PaperSizingResult {
+  const px = input.fillPrice;
+  if (!(px > 0) || !Number.isFinite(px)) {
+    return { ok: false, code: "BELOW_MINIMUM", detail: `Invalid fill price $${px}` };
+  }
+
+  if (input.side === "sell") {
+    const held = Math.max(0, input.heldQty);
+    if (held <= 1e-9) {
+      return { ok: false, code: "NOTHING_TO_SELL", detail: `Bot holds ${held}` };
+    }
+    const whole = Math.floor(held + 1e-9);
+    const maxNotional = Math.max(0, input.requestedNotionalUsd);
+    if (whole >= 1) {
+      const maxSharesByNotional = Math.floor(maxNotional / px + 1e-9);
+      // When the intent covers the full book (or more), sell every whole share held.
+      const qty =
+        maxNotional + 1e-9 >= whole * px ? whole : Math.max(0, Math.min(whole, maxSharesByNotional));
+      if (qty < 1) {
+        return { ok: false, code: "BELOW_MINIMUM", detail: `Requested $${maxNotional.toFixed(2)} cannot cover 1 share at $${px.toFixed(2)}` };
+      }
+      return { ok: true, quantity: qty, notionalUsd: qty * px, mode: "whole" };
+    }
+    if (input.fractionalEnabled) {
+      const qty = Math.min(held, maxNotional / px);
+      if (qty <= 1e-9) {
+        return { ok: false, code: "NOTHING_TO_SELL", detail: `Sized sell quantity is 0` };
+      }
+      return { ok: true, quantity: qty, notionalUsd: qty * px, mode: "fractional" };
+    }
+    return { ok: false, code: "NOTHING_TO_SELL", detail: `Bot holds ${held} (fractional sells disabled)` };
+  }
+
+  const budgetLeft =
+    input.tradingBudgetUsd != null && Number.isFinite(input.tradingBudgetUsd)
+      ? Math.max(0, input.tradingBudgetUsd - input.deployedCapitalUsd)
+      : Number.POSITIVE_INFINITY;
+  const available = Math.max(0, Math.min(input.requestedNotionalUsd, input.cashUsd, budgetLeft));
+  if (available <= 0) {
+    return { ok: false, code: "INSUFFICIENT_CASH", detail: `$${input.cashUsd.toFixed(2)} cash, $${budgetLeft === Number.POSITIVE_INFINITY ? "∞" : budgetLeft.toFixed(2)} budget left` };
+  }
+  const sized = sizeOrder({
+    availableUsd: available,
+    limitPrice: px,
+    minOrderUsd: input.minOrderUsd,
+    fractionalEnabled: input.fractionalEnabled,
+  });
+  if (!sized.ok) return sized;
+  if (sized.mode === "whole") {
+    return { ok: true, quantity: sized.quantity, notionalUsd: sized.notionalUsd, mode: "whole" };
+  }
+  return { ok: true, quantity: sized.estQuantity, notionalUsd: sized.amountUsd, mode: "fractional" };
+}
+
 /** Fractional orders are market orders: only when the quote is fresh and the spread tight. */
 export function fractionalAllowed(input: { spreadBps: number; quoteAgeMs: number; maxSpreadBps?: number; maxAgeMs?: number }): boolean {
   return input.spreadBps <= (input.maxSpreadBps ?? 10) && input.quoteAgeMs <= (input.maxAgeMs ?? 2000);

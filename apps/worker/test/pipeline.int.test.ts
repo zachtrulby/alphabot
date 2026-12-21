@@ -50,7 +50,7 @@ before(async () => {
       lossLimitUsd: 20,
       budgetStartedAt: new Date(Date.now() - 60_000),
       riskProfile: core.deriveRiskProfile({ experience: "some", lossComfortPct: 20, badWeekReaction: "wait" }),
-      paperPortfolio: { create: { cashUsd: 100_000, positions: [] } },
+      paperPortfolio: { create: { cashUsd: 100, positions: [] } },
     },
   });
   workspaceId = ws.id;

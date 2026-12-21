@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@alphabot/db";
 import {
+  MIN_BROKER_ORDER_USD,
   PAPER_AGENT_PAUSE_LOSS_USD,
   evaluateOrderIntent,
   isLiveMode,
@@ -10,7 +11,7 @@ import {
   type BotMode,
   type StrategyProfile,
 } from "@alphabot/core-domain";
-import { computeSignal, estimateDayRisk95 } from "@alphabot/quant";
+import { computeSignal, estimateDayRisk95, sizeOrder } from "@alphabot/quant";
 import { checkQuote, quoteAgeMs, quoteMid, quoteSpreadBps, type MarketDataPort } from "@alphabot/venues";
 import type { Queue } from "bullmq";
 import { CardChain, json } from "./lib/cards.js";
@@ -348,13 +349,26 @@ async function tickSymbol(
 
   // 5. Pre-trade policy with the intended notional (execution re-checks against fresh broker state)
   const heldLive = live?.book.positions.find((p) => p.symbol === symbol);
-  const paperPos = !live ? (await paperPositions(prisma, ws.id)).find((p) => p.symbol === symbol) : null;
+  const paperBook = !live ? await paperPortfolioState(prisma, ws.id) : null;
+  const paperPos = paperBook?.positions.find((p) => p.symbol === symbol) ?? null;
   const sellQty = live ? (heldLive?.quantity ?? 0) : (paperPos?.qty ?? 0);
-  const deployedUsd = live ? (live.book.deployedCapitalUsd ?? 0) : await paperDeployedUsd(prisma, ws.id);
-  const notional =
+  const deployedUsd = live ? (live.book.deployedCapitalUsd ?? 0) : (paperBook?.deployedUsd ?? 0);
+  const paperCash = paperBook?.cashUsd ?? Number.POSITIVE_INFINITY;
+  let notional =
     sig.action === "buy"
-      ? Math.max(0, Math.min(profile.maxNotionalUsd, budget - deployedUsd))
+      ? Math.max(0, Math.min(profile.maxNotionalUsd, budget - deployedUsd, paperCash))
       : sellQty * quoteMid(quote);
+  // Paper buys: pre-size like live so intents already respect whole-share / min-order rules.
+  if (mode === "paper" && sig.action === "buy" && notional > 0) {
+    const ask = quote.ask > 0 ? quote.ask : quoteMid(quote);
+    const sized = sizeOrder({
+      availableUsd: notional,
+      limitPrice: ask,
+      minOrderUsd: MIN_BROKER_ORDER_USD,
+      fractionalEnabled: ws.fractionalEnabled,
+    });
+    notional = sized.ok ? (sized.mode === "whole" ? sized.notionalUsd : sized.amountUsd) : 0;
+  }
   const ctx = await buildPolicyContext(prisma, {
     ws,
     killSwitch: c.killSwitch,
@@ -555,17 +569,25 @@ async function ensureBotInstance(
 
 type PaperPos = { symbol: string; qty: number; avgPx: number };
 
-async function paperPositions(prisma: PrismaClient, workspaceId: string): Promise<PaperPos[]> {
+async function paperPortfolioState(
+  prisma: PrismaClient,
+  workspaceId: string,
+): Promise<{ positions: PaperPos[]; cashUsd: number; deployedUsd: number }> {
   const p = await prisma.paperPortfolio.findUnique({ where: { workspaceId } });
-  return (p?.positions as PaperPos[] | null) ?? [];
+  const positions = (p?.positions as PaperPos[] | null) ?? [];
+  return {
+    positions,
+    cashUsd: Number(p?.cashUsd ?? 0),
+    deployedUsd: positions.reduce((a, pos) => a + pos.qty * pos.avgPx, 0),
+  };
+}
+
+async function paperPositions(prisma: PrismaClient, workspaceId: string): Promise<PaperPos[]> {
+  return (await paperPortfolioState(prisma, workspaceId)).positions;
 }
 
 async function paperHolding(prisma: PrismaClient, workspaceId: string, symbol: string): Promise<boolean> {
   return (await paperPositions(prisma, workspaceId)).some((p) => p.symbol === symbol && p.qty > 0);
-}
-
-async function paperDeployedUsd(prisma: PrismaClient, workspaceId: string): Promise<number> {
-  return (await paperPositions(prisma, workspaceId)).reduce((a, p) => a + p.qty * p.avgPx, 0);
 }
 
 /** Weekly (or first) loss-limit guidance as a card; suggestions are never applied automatically. */

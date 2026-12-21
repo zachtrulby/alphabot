@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { strategyPresets, strategyProfileSchema } from "@alphabot/core-domain";
+import { paperStartingCashUsd, strategyPresets, strategyProfileSchema } from "@alphabot/core-domain";
 import { ensureGamifiedAgentsFlag, lazyBackfillAgentsFromProfiles } from "@/lib/agents";
 
 const bodySchema = z.object({
@@ -32,7 +32,7 @@ export async function POST(req: Request) {
       workspace: {
         create: {
           botMode: "paper",
-          paperPortfolio: { create: { cashUsd: 100_000, positions: [] } },
+          paperPortfolio: { create: { cashUsd: paperStartingCashUsd(null), positions: [] } },
           strategyProfiles: {
             create: {
               name: balanced.name,

@@ -11,6 +11,7 @@ export * from "./market-data/tiingo.js";
 export * from "./market-data/finnhub.js";
 export * from "./market-data/composite.js";
 export * from "./market-data/factory.js";
+export * from "./market-data/select-sources.js";
 export * from "./sidecar/sidecar-broker.js";
 export * from "./broker-factory.js";
 export * from "./factory.js";

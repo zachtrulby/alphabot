@@ -13,6 +13,7 @@ import {
   fractionalAllowed,
   limitPriceFor,
   sizeOrder,
+  sizePaperOrder,
   type Urgency,
 } from "@alphabot/quant";
 import {
@@ -385,7 +386,17 @@ async function executePaper(
   prisma: PrismaClient,
   input: {
     intent: { id: string; symbol: string; side: string; notionalUsd: unknown };
-    ws: { id: string; userId: string; tradingBudgetUsd: unknown; botMode: string; lossLimitUsd: unknown; budgetStartedAt: Date | null; riskProfile: unknown; liveTradingEnabled: boolean };
+    ws: {
+      id: string;
+      userId: string;
+      tradingBudgetUsd: unknown;
+      botMode: string;
+      lossLimitUsd: unknown;
+      budgetStartedAt: Date | null;
+      riskProfile: unknown;
+      liveTradingEnabled: boolean;
+      fractionalEnabled: boolean;
+    };
     profile: StrategyProfile;
     chain: CardChain;
     killSwitch: boolean;
@@ -402,7 +413,57 @@ async function executePaper(
   const deployed = positions.reduce((a, p) => a + p.qty * p.avgPx, 0);
   const idx = positions.findIndex((p) => p.symbol === intent.symbol);
   const heldQty = idx >= 0 ? positions[idx]!.qty : 0;
-  const notional = side === "sell" ? Math.min(Number(intent.notionalUsd), heldQty * px) : Number(intent.notionalUsd);
+  const cashUsd = Number(paper?.cashUsd ?? 0);
+  const budget = ws.tradingBudgetUsd == null ? null : Number(ws.tradingBudgetUsd);
+  const sizing = sizePaperOrder({
+    side,
+    requestedNotionalUsd: Number(intent.notionalUsd),
+    fillPrice: px,
+    cashUsd,
+    tradingBudgetUsd: budget,
+    deployedCapitalUsd: deployed,
+    heldQty,
+    fractionalEnabled: ws.fractionalEnabled,
+    minOrderUsd: MIN_BROKER_ORDER_USD,
+  });
+
+  const rejectPaper = async (code: string, decision: unknown = null) => {
+    await prisma.orderIntent.update({
+      where: { id: intent.id },
+      data: { status: "rejected", policyReason: code, ...(decision ? { policyJson: json(decision) } : {}) },
+    });
+    await chain.finish("rejected");
+    emitHqEvent(prisma, {
+      workspaceId: ws.id,
+      kind: "queue_state",
+      stage: "venue_execution",
+      queueStatus: "rejected",
+      unitId: input.agentRef?.agentId ?? null,
+      unitLabel: input.agentRef?.agentId ?? intent.symbol,
+      botRunId: chain.runId,
+      orderIntentId: intent.id,
+      correlationId: chain.runId,
+      source: "paper",
+      payload: { status: "rejected", label: `${side} ${intent.symbol}`, detail: code },
+    });
+    return { rejected: code };
+  };
+
+  if (!paper) {
+    await chain.add("ErrorOrReject", "No paper portfolio", "Create a paper portfolio before paper trading.", json({}), {
+      orderIntentId: intent.id,
+    });
+    return rejectPaper("NO_PAPER_PORTFOLIO");
+  }
+  if (!sizing.ok) {
+    await chain.add("ErrorOrReject", "Order could not be sized (paper)", sizing.detail, json({ sizing }), {
+      orderIntentId: intent.id,
+    });
+    return rejectPaper(sizing.code);
+  }
+
+  const notional = sizing.notionalUsd;
+  const qty = sizing.quantity;
 
   const ctx = await buildPolicyContext(prisma, {
     ws,
@@ -420,31 +481,12 @@ async function executePaper(
     "PolicyDecision",
     decision.ok ? "Policy: all checks passed (paper)" : `Policy: blocked (${decision.code})`,
     decision.ok ? `${decision.checks.length} checks passed.` : decision.reason,
-    json({ ...decision, notionalUsd: notional }),
+    json({ ...decision, notionalUsd: notional, sizing }),
     { orderIntentId: intent.id },
   );
-  if (!decision.ok || !paper) {
-    const code = decision.ok ? "NO_PAPER_PORTFOLIO" : decision.code;
-    await prisma.orderIntent.update({ where: { id: intent.id }, data: { status: "rejected", policyReason: code, policyJson: json(decision) } });
-    await chain.finish("rejected");
-    emitHqEvent(prisma, {
-      workspaceId: ws.id,
-      kind: "queue_state",
-      stage: "venue_execution",
-      queueStatus: "rejected",
-      unitId: input.agentRef?.agentId ?? null,
-      unitLabel: input.agentRef?.agentId ?? intent.symbol,
-      botRunId: chain.runId,
-      orderIntentId: intent.id,
-      correlationId: chain.runId,
-      source: "paper",
-      payload: { status: "rejected", label: `${side} ${intent.symbol}`, detail: code },
-    });
-    return { rejected: code };
-  }
+  if (!decision.ok) return rejectPaper(decision.code, decision);
 
-  const qty = notional / px;
-  let cash = Number(paper.cashUsd);
+  let cash = cashUsd;
   let realizedPnlUsd: number | null = null;
   if (side === "buy") {
     cash -= notional;
@@ -462,12 +504,15 @@ async function executePaper(
     else positions[idx] = { ...p, qty: nq };
   }
   await prisma.paperPortfolio.update({ where: { id: paper.id }, data: { cashUsd: cash, positions: json(positions) } });
-  await prisma.orderIntent.update({ where: { id: intent.id }, data: { status: "executed", executedAt: new Date(), policyJson: json(decision) } });
+  await prisma.orderIntent.update({
+    where: { id: intent.id },
+    data: { status: "executed", executedAt: new Date(), policyJson: json(decision), notionalUsd: notional },
+  });
   await chain.add(
     "PnLUpdate",
-    `Paper fill · ${side} ${qty.toFixed(4)} ${intent.symbol} @ $${px.toFixed(2)}`,
-    `Filled at the ${side === "buy" ? "ask" : "bid"} from ${quote.source}. Paper cash now $${cash.toFixed(2)}.`,
-    json({ px, qty, cash, source: quote.source, realizedPnlUsd }),
+    `Paper fill · ${side} ${sizing.mode === "whole" ? qty.toFixed(0) : qty.toFixed(4)} ${intent.symbol} @ $${px.toFixed(2)}`,
+    `Filled at the ${side === "buy" ? "ask" : "bid"} from ${quote.source} (${sizing.mode}). Paper cash now $${cash.toFixed(2)}.`,
+    json({ px, qty, cash, source: quote.source, realizedPnlUsd, sizing }),
     { orderIntentId: intent.id },
   );
   await chain.finish("completed");

@@ -7,6 +7,7 @@ import {
   leaderboardEligibility,
   metricModeSchema,
   metricWindowSchema,
+  paperStartingCashUsd,
   summarizeLedgerOutcomes,
   type AgentOrigin,
   type AgentVersionConfig,
@@ -361,10 +362,12 @@ async function activateAgentVersionInTx(
   });
 
   if (input.resetPaper) {
+    const ws = await tx.workspace.findUnique({ where: { id: input.workspaceId }, select: { tradingBudgetUsd: true } });
+    const cashUsd = paperStartingCashUsd(ws?.tradingBudgetUsd != null ? Number(ws.tradingBudgetUsd) : null);
     await tx.paperPortfolio.upsert({
       where: { workspaceId: input.workspaceId },
-      create: { workspaceId: input.workspaceId, cashUsd: 100_000, positions: [] },
-      update: { cashUsd: 100_000, positions: [] },
+      create: { workspaceId: input.workspaceId, cashUsd, positions: [] },
+      update: { cashUsd, positions: [] },
     });
   }
 
