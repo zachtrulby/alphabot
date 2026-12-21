@@ -1123,6 +1123,212 @@ button {
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
 }
+
+/* Phase 1 — paper progression (XP / streaks / badges / graduation) */
+.prog-strip {
+  display: grid;
+  gap: 0.3rem;
+  margin-top: 0.15rem;
+}
+.prog-strip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.55rem;
+  font-size: 0.72rem;
+}
+.prog-strip-meta {
+  color: var(--muted);
+}
+.prog-tier {
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  font-size: 0.68rem;
+  color: var(--accent);
+}
+.prog-tier--apprentice {
+  color: #60a5fa;
+}
+.prog-tier--contender {
+  color: #34d399;
+}
+.prog-tier--proven {
+  color: #fbbf24;
+}
+.prog-tier--floor_elite {
+  color: #f59e0b;
+}
+.prog-xp {
+  font-variant-numeric: tabular-nums;
+}
+.prog-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--border) 80%, transparent);
+  overflow: hidden;
+}
+.prog-bar--lg {
+  height: 6px;
+  margin: 0.35rem 0 0.45rem;
+}
+.prog-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 70%, transparent),
+    var(--ok)
+  );
+  transition: width 0.35s ease;
+}
+.prog-streak {
+  font-variant-numeric: tabular-nums;
+}
+.prog-streak--hot {
+  color: var(--ok);
+  font-weight: 600;
+}
+.prog-form {
+  text-transform: capitalize;
+}
+.prog-form--hot {
+  color: var(--ok);
+}
+.prog-form--steady {
+  color: #34d399;
+}
+.prog-form--warming {
+  color: #fbbf24;
+}
+.prog-form--cold {
+  color: var(--muted);
+}
+.prog-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-left: auto;
+}
+.prog-badge {
+  display: inline-block;
+  padding: 0.05rem 0.35rem;
+  border-radius: 4px;
+  border: 1px solid color-mix(in srgb, var(--ok) 40%, var(--border));
+  color: var(--ok);
+  font-size: 0.65rem;
+  letter-spacing: 0.02em;
+}
+.prog-grad {
+  margin-left: auto;
+  padding: 0.05rem 0.4rem;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  font-size: 0.65rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.prog-grad--ok {
+  border-color: color-mix(in srgb, var(--ok) 50%, var(--border));
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 10%, transparent);
+}
+.prog-panel {
+  display: grid;
+  gap: 0.85rem;
+  background:
+    linear-gradient(120deg, color-mix(in srgb, var(--panel) 90%, #0b1018), var(--panel));
+}
+.prog-panel-rank {
+  display: grid;
+  gap: 0.15rem;
+}
+.prog-metrics-grid {
+  display: grid;
+  gap: 0.65rem;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+}
+.prog-metric {
+  display: grid;
+  gap: 0.2rem;
+  font-variant-numeric: tabular-nums;
+}
+.prog-spark {
+  opacity: 0.9;
+}
+.prog-spark--empty {
+  display: inline-block;
+  width: 96px;
+  height: 28px;
+}
+.prog-windows-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.prog-window-chip {
+  display: grid;
+  gap: 0.1rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.prog-badges-grid {
+  display: grid;
+  gap: 0.45rem;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+.prog-badge-card {
+  padding: 0.45rem 0.55rem;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  opacity: 0.55;
+}
+.prog-badge-card.is-unlocked {
+  opacity: 1;
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--border));
+  background: color-mix(in srgb, var(--ok) 8%, transparent);
+}
+.prog-badge-card-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.prog-gates {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+}
+.prog-gates li {
+  display: grid;
+  grid-template-columns: 1.1rem 1fr auto;
+  gap: 0.4rem;
+  align-items: baseline;
+  color: var(--muted);
+}
+.prog-gates li.is-passed {
+  color: inherit;
+}
+.prog-gates li.is-passed .prog-gate-mark {
+  color: var(--ok);
+}
+.prog-gate-progress {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.72rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .prog-bar-fill {
+    transition: none;
+  }
+}
+
 .ag-card-actions .btn {
   padding: 0.3rem 0.55rem;
   font-size: 0.8rem;

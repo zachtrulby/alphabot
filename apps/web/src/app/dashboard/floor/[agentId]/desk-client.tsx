@@ -19,12 +19,15 @@ import { ViewToggle } from "../../components/view-toggle";
 import { COACH_KEYS } from "@/lib/coachmarks";
 import { DecisionStrip } from "../components/decision-strip";
 import { PnlHeader } from "../components/pnl-header";
+import { ProgressionPanel } from "../components/progression-panel";
 import { PriceChart, type ChartBar, type ChartMarker } from "../components/price-chart";
 import { TradeTape, type TapeOutcome } from "../components/trade-tape";
+import type { AgentProgression } from "@/lib/progression";
 
 type AgentDetail = AgentSummary & {
   archivedAt?: string | null;
   metrics?: AgentSummary["metrics"];
+  progression?: AgentProgression | null;
 };
 
 type PnlSummary = {
@@ -56,6 +59,8 @@ export function DeskClient({ agentId }: { agentId: string }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [progression, setProgression] = useState<AgentProgression | null>(null);
+  const [progressionLoading, setProgressionLoading] = useState(false);
 
   const refreshCore = useCallback(async () => {
     const [a, w, bot] = await Promise.all([
@@ -106,6 +111,7 @@ export function DeskClient({ agentId }: { agentId: string }) {
         );
       }
     }
+    if (a.body.progression) setProgression(a.body.progression);
     setMsg(null);
   }, [agentId, router, modeReady]);
 
@@ -141,17 +147,25 @@ export function DeskClient({ agentId }: { agentId: string }) {
     return () => clearInterval(t);
   }, [refreshChart]);
 
-  // Keep pnl summary aligned with selected mode lane.
+  // Keep pnl summary + progression aligned with selected mode lane.
   useEffect(() => {
     void (async () => {
-      const summary = await api<PnlSummary>(
-        `/api/v1/agents/${agentId}/pnl-summary?mode=${encodeURIComponent(mode)}`,
-      );
+      setProgressionLoading(true);
+      const [summary, tape, prog] = await Promise.all([
+        api<PnlSummary>(
+          `/api/v1/agents/${agentId}/pnl-summary?mode=${encodeURIComponent(mode)}`,
+        ),
+        api<{ outcomes: TapeOutcome[] }>(
+          `/api/v1/agents/${agentId}/outcomes?mode=${encodeURIComponent(mode)}&limit=40`,
+        ),
+        api<{ progression: AgentProgression }>(
+          `/api/v1/agents/${agentId}/progression?mode=${encodeURIComponent(mode)}`,
+        ),
+      ]);
       if (summary.ok) setPnl(summary.body);
-      const tape = await api<{ outcomes: TapeOutcome[] }>(
-        `/api/v1/agents/${agentId}/outcomes?mode=${encodeURIComponent(mode)}&limit=40`,
-      );
       if (tape.ok) setOutcomes(tape.body.outcomes ?? []);
+      if (prog.ok) setProgression(prog.body.progression);
+      setProgressionLoading(false);
     })();
   }, [agentId, mode]);
 
@@ -306,6 +320,10 @@ export function DeskClient({ agentId }: { agentId: string }) {
           snap={snap}
           summary={pnl}
         />
+      </div>
+
+      <div style={{ marginTop: "0.75rem" }}>
+        <ProgressionPanel progression={progression} loading={progressionLoading} />
       </div>
 
       <div className="row" style={{ marginTop: "0.75rem", gap: "0.5rem", flexWrap: "wrap" }}>

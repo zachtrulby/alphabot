@@ -6,6 +6,7 @@ export * from "./risk.js";
 export * from "./market-clock.js";
 export * from "./book.js";
 export * from "./gamified-agents.js";
+export * from "./progression.js";
 export * from "./live-readiness.js";
 export * from "./hq-events.js";
 export * from "./paper-portfolio.js";

@@ -9,6 +9,11 @@ import {
   serializeVersion,
 } from "@/lib/agents";
 import { MAX_CONCURRENT_QUANTS, countRunningBots } from "@/lib/concurrent-bots";
+import {
+  FLOOR_PROGRESSION_OUTCOME_LIMIT,
+  buildAgentProgressionSummary,
+  progressionModeForBotMode,
+} from "@/lib/progression";
 
 /** Floor aggregate: quants + per-card runtime, tape peek, spark. */
 export async function GET() {
@@ -31,11 +36,12 @@ export async function GET() {
         metricSnapshots: { where: { scopeKey: "", window: "30d" } },
         tradeOutcomes: {
           orderBy: { resolvedAt: "desc" },
-          take: 40,
+          take: FLOOR_PROGRESSION_OUTCOME_LIMIT,
           select: {
             id: true,
             symbol: true,
             side: true,
+            hit: true,
             pnlUsd: true,
             resolvedAt: true,
             metricMode: true,
@@ -73,6 +79,8 @@ export async function GET() {
     if (ver && !botByAgent.has(ver.agentId)) botByAgent.set(ver.agentId, b);
   }
 
+  const progressionMode = progressionModeForBotMode(ws.botMode);
+
   return NextResponse.json({
     botMode: ws.botMode,
     tradingBudgetUsd: ws.tradingBudgetUsd != null ? Number(ws.tradingBudgetUsd) : null,
@@ -87,7 +95,9 @@ export async function GET() {
         if (o.side === "hold" || o.side === "buy") return pnl > 1e-9;
         return true;
       });
-      const peek = ledger.slice(0, 5).map((o) => ({
+      // Tape peek + spark stay on the recent 40 ledger rows (UI contract).
+      const recent = ledger.slice(0, 40);
+      const peek = recent.slice(0, 5).map((o) => ({
         id: o.id,
         symbol: o.symbol,
         side: o.side,
@@ -97,7 +107,7 @@ export async function GET() {
       }));
       // Spark: cumulative ledger PnL (realized sells + standing open MTM holds).
       let cum = 0;
-      const spark = ledger
+      const spark = recent
         .slice()
         .reverse()
         .map((o) => {
@@ -108,6 +118,14 @@ export async function GET() {
         .filter((o) => o.resolvedAt >= dayStart)
         .reduce((s, o) => s + Number(o.pnlUsd), 0);
       const totalPnlUsd = ledger.reduce((s, o) => s + Number(o.pnlUsd), 0);
+      const progression = buildAgentProgressionSummary({
+        metricMode: progressionMode,
+        outcomes: a.tradeOutcomes,
+        snapshots: a.metricSnapshots,
+        activeVersion: a.activeVersion
+          ? { configHash: a.activeVersion.configHash, version: a.activeVersion.version }
+          : null,
+      });
       return {
         id: a.id,
         slug: a.slug,
@@ -125,6 +143,7 @@ export async function GET() {
         spark,
         sessionPnlUsd,
         totalPnlUsd,
+        progression,
         createdAt: a.createdAt.toISOString(),
         updatedAt: a.updatedAt.toISOString(),
       };

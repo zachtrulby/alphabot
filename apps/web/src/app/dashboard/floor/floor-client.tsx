@@ -25,6 +25,8 @@ import {
   AgentEditorSheet,
   type AgentEditorCreateSeed,
 } from "../gamified/agent-editor-sheet";
+import { ProgressionStrip } from "./components/progression-strip";
+import type { AgentProgressionSummary } from "@/lib/progression";
 
 type FloorAgent = AgentSummary & {
   botStatus?: "running" | "stopped";
@@ -39,6 +41,7 @@ type FloorAgent = AgentSummary & {
   spark?: number[];
   sessionPnlUsd?: number;
   totalPnlUsd?: number;
+  progression?: AgentProgressionSummary | null;
 };
 
 type FloorResponse = {
@@ -352,6 +355,7 @@ export function FloorClient() {
                       " · waiting for ticks…"
                     )}
                   </div>
+                  <ProgressionStrip progression={agent.progression} />
                   <ul className="floor-tape-peek">
                     {peek.length === 0 ? (
                       <li className="muted">No recent activity</li>
