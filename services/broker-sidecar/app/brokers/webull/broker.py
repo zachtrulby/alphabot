@@ -17,6 +17,7 @@ from typing import Any, Callable, List, Optional
 
 from app.brokers.base import Broker
 from app.brokers.webull import mapping
+from app.brokers.webull.sdk_logging import configure_webull_sdk_logging
 from app.contract import (
     Bar,
     BrokerAccount,
@@ -83,6 +84,8 @@ class WebullBroker(Broker):
             api_client = ApiClient(self._reg.credentials.app_key, self._reg.credentials.app_secret, REGION)
             api_client.add_endpoint(REGION, ENDPOINTS[self._reg.environment])
             api_client.set_token_dir(str(self._token_dir))
+            # SDK defaults write webull_*.log into CWD (/app), which is root-owned in the image.
+            configure_webull_sdk_logging(api_client)
             trade = TradeClient(api_client)
             data = DataClient(api_client)
             with self._lock:
