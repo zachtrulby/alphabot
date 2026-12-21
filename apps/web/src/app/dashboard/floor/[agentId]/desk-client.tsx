@@ -22,6 +22,7 @@ import { PnlHeader } from "../components/pnl-header";
 import { ProgressionPanel } from "../components/progression-panel";
 import { PriceChart, type ChartBar, type ChartMarker } from "../components/price-chart";
 import { TradeTape, type TapeOutcome } from "../components/trade-tape";
+import { QuantAvatar } from "../../components/quant-avatar";
 import type { AgentProgression } from "@/lib/progression";
 
 type AgentDetail = AgentSummary & {
@@ -246,28 +247,43 @@ export function DeskClient({ agentId }: { agentId: string }) {
           <Link href="/dashboard/floor" className="muted" style={{ fontSize: "0.85rem" }}>
             ← Floor
           </Link>
-          <h1 style={{ margin: "0.25rem 0 0" }}>
-            {agent.displayName}{" "}
-            {live ? (
-              <span className="ag-pill ag-pill--ok">
-                <span className="mm-live-dot" style={{ marginRight: 4 }} />
-                Live
-              </span>
-            ) : agent.isActive ? (
-              <span className="ag-pill ag-pill--warm">Active · idle</span>
-            ) : (
-              <span className="ag-pill">Idle</span>
-            )}
-            {agent.activeVersion ? (
-              <span className="muted" style={{ fontSize: "0.85rem", fontWeight: 400 }}>
-                {" "}
-                v{agent.activeVersion.version}
-              </span>
-            ) : null}
-          </h1>
-          <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.85rem" }}>
-            Live desk · chart, tape, decision strip
-          </p>
+          <div className="quant-avatar-row" style={{ marginTop: "0.35rem" }}>
+            <QuantAvatar
+              id={agent.id}
+              slug={agent.slug}
+              name={agent.displayName}
+              size={64}
+              status={live ? "live" : "idle"}
+            />
+            <div>
+              <h1 style={{ margin: 0 }}>
+                {agent.displayName}{" "}
+                {live ? (
+                  <span className="ag-pill ag-pill--ok">
+                    <span className="mm-live-dot" style={{ marginRight: 4 }} />
+                    Live
+                  </span>
+                ) : agent.isActive ? (
+                  <span className="ag-pill ag-pill--warm">Active · idle</span>
+                ) : (
+                  <span className="ag-pill">Idle</span>
+                )}
+                {agent.activeVersion ? (
+                  <span className="muted" style={{ fontSize: "0.85rem", fontWeight: 400 }}>
+                    {" "}
+                    v{agent.activeVersion.version}
+                  </span>
+                ) : null}
+              </h1>
+              <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.85rem" }}>
+                Live desk · chart, tape, decision strip
+                {" · "}
+                <Link href={`/dashboard/marketplace?agentId=${encodeURIComponent(agent.id)}`}>
+                  Marketplace
+                </Link>
+              </p>
+            </div>
+          </div>
         </div>
         <div className="row" style={{ gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
           <ViewToggle />
@@ -323,7 +339,11 @@ export function DeskClient({ agentId }: { agentId: string }) {
       </div>
 
       <div style={{ marginTop: "0.75rem" }}>
-        <ProgressionPanel progression={progression} loading={progressionLoading} />
+        <ProgressionPanel
+          progression={progression}
+          loading={progressionLoading}
+          agentId={agent.id}
+        />
       </div>
 
       <div className="row" style={{ marginTop: "0.75rem", gap: "0.5rem", flexWrap: "wrap" }}>

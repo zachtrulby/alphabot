@@ -8,6 +8,7 @@ import { api, errText } from "@/lib/api-client";
 import { formatHitRate, formatUsd } from "@/lib/gamified-agents";
 import { DashboardNav } from "../../dashboard-nav";
 import { ViewToggle } from "../../components/view-toggle";
+import { QuantAvatar } from "../../components/quant-avatar";
 
 type Candidate = {
   id: string;
@@ -405,30 +406,33 @@ export function OfficeClient() {
                   const blocked = c.hireEligible === false;
                   return (
                     <li key={c.id} className="office-cand" style={blocked ? { opacity: 0.72 } : undefined}>
-                      <div>
-                        <h2 style={{ margin: 0, fontSize: "1.05rem" }}>
-                          {c.displayName}
-                          {blocked ? (
-                            <span className="muted" style={{ fontWeight: 400, fontSize: "0.8rem" }}>
-                              {" "}
-                              · blocked
-                            </span>
-                          ) : c.hireStatus === "seed" ? (
-                            <span className="muted" style={{ fontWeight: 400, fontSize: "0.8rem" }}>
-                              {" "}
-                              · paper seed
-                            </span>
-                          ) : null}
-                        </h2>
-                        <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.85rem" }}>
-                          {c.background}
-                        </p>
-                        <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.8rem" }}>
-                          {formatHitRate(c.hitRate)} hit · n={c.decisionCount ?? "—"} ·{" "}
-                          {formatUsd(c.profitVolumeUsd)} volume · ~
-                          {c.monteCarloUniverseSize.toLocaleString()} MC paths · {c.sourceMetricMode}
-                          {c.blockReason ? ` · ${c.blockReason}` : ""}
-                        </p>
+                      <div className="quant-avatar-row">
+                        <QuantAvatar id={c.id} name={c.displayName} size={44} status="candidate" />
+                        <div>
+                          <h2 style={{ margin: 0, fontSize: "1.05rem" }}>
+                            {c.displayName}
+                            {blocked ? (
+                              <span className="muted" style={{ fontWeight: 400, fontSize: "0.8rem" }}>
+                                {" "}
+                                · blocked
+                              </span>
+                            ) : c.hireStatus === "seed" ? (
+                              <span className="muted" style={{ fontWeight: 400, fontSize: "0.8rem" }}>
+                                {" "}
+                                · paper seed
+                              </span>
+                            ) : null}
+                          </h2>
+                          <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.85rem" }}>
+                            {c.background}
+                          </p>
+                          <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.8rem" }}>
+                            {formatHitRate(c.hitRate)} hit · n={c.decisionCount ?? "—"} ·{" "}
+                            {formatUsd(c.profitVolumeUsd)} volume · ~
+                            {c.monteCarloUniverseSize.toLocaleString()} MC paths · {c.sourceMetricMode}
+                            {c.blockReason ? ` · ${c.blockReason}` : ""}
+                          </p>
+                        </div>
                       </div>
                       <div className="row" style={{ gap: "0.4rem", flexWrap: "wrap" }}>
                         <button

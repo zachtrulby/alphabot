@@ -12,6 +12,7 @@ import {
   workspaceLane,
 } from "@/lib/gamified-agents";
 import { DashboardNav } from "../dashboard-nav";
+import { QuantAvatar } from "../components/quant-avatar";
 
 type AgentsResponse = { agents: (AgentSummary & { archivedAt?: string | null })[] };
 
@@ -79,6 +80,9 @@ export function LegaciesClient() {
         <Link className="btn btn-ghost" href="/dashboard/floor">
           ← Floor
         </Link>
+        <Link className="btn btn-ghost" href="/dashboard/marketplace">
+          Marketplace →
+        </Link>
       </div>
 
       {msg ? <p className="muted">{msg}</p> : null}
@@ -95,8 +99,33 @@ export function LegaciesClient() {
             const snap = snapshotForMode(agent.metrics, lane, "30d");
             return (
               <article key={agent.id} className="ag-card legacy-card">
-                <h2 style={{ margin: 0, fontSize: "1.05rem" }}>{agent.displayName}</h2>
-                <span className="ag-pill">Legacy</span>
+                <div className="quant-avatar-row">
+                  <QuantAvatar
+                    id={agent.id}
+                    slug={agent.slug}
+                    name={agent.displayName}
+                    size={44}
+                    status="legacy"
+                  />
+                  <div>
+                    <h2 style={{ margin: 0, fontSize: "1.05rem" }}>{agent.displayName}</h2>
+                    <Link
+                      href={`/dashboard/marketplace?agentId=${encodeURIComponent(agent.id)}`}
+                      className="ag-pill mkt-pill-link"
+                      title="Open Quants Marketplace provenance"
+                    >
+                      Legacy
+                    </Link>
+                    {snap && snap.hitRate >= 0.55 && snap.decisionCount >= 30 ? (
+                      <Link
+                        href={`/dashboard/marketplace?agentId=${encodeURIComponent(agent.id)}`}
+                        className="prog-grad prog-grad--ok mkt-pill-link"
+                      >
+                        Marketplace Eligible
+                      </Link>
+                    ) : null}
+                  </div>
+                </div>
                 {agent.archivedAt ? (
                   <p className="muted" style={{ margin: 0, fontSize: "0.8rem" }}>
                     Fired {new Date(agent.archivedAt).toLocaleString()}

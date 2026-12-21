@@ -17,6 +17,7 @@ import {
   WARMUP_SAMPLES,
 } from "@/lib/gamified-agents";
 import { DashboardNav } from "../dashboard-nav";
+import { QuantAvatar } from "../components/quant-avatar";
 
 type MetricBoard = "hitRate" | "profit" | "score";
 
@@ -187,9 +188,17 @@ export function ArenaClient({
           {podium.map((r, i) => (
             <Link key={r.agentId} href={`/dashboard/floor/${r.agentId}`} className={`ar-podium-slot ar-metal-${i + 1}`}>
               <div className="ar-podium-rank">#{i + 1}</div>
-              <div className="ar-podium-name">
-                {r.displayName}
-                {r.isActive ? <span className="ag-pill">Running</span> : null}
+              <div className="quant-avatar-inline" style={{ margin: "0.35rem 0 0.15rem" }}>
+                <QuantAvatar
+                  id={r.agentId}
+                  name={r.displayName}
+                  size={40}
+                  status={r.isActive ? "live" : "idle"}
+                />
+                <div className="ar-podium-name" style={{ margin: 0 }}>
+                  {r.displayName}
+                  {r.isActive ? <span className="ag-pill">Running</span> : null}
+                </div>
               </div>
               <div className="muted" style={{ fontSize: "0.85rem" }}>
                 {board === "score"
@@ -218,12 +227,20 @@ export function ArenaClient({
               >
                 <Link href={`/dashboard/floor/${r.agentId}`} className="ar-row">
                   <span className="ar-rank">{rankLabel}</span>
-                  <span className="ar-name">
-                    {r.displayName}
-                    {r.isActive ? <span className="ag-pill">Running</span> : null}
-                    {r.eligibility === "insufficient_samples" || warming ? (
-                      <span className="ag-pill ag-pill--warm">Warming up</span>
-                    ) : null}
+                  <span className="ar-name quant-avatar-inline">
+                    <QuantAvatar
+                      id={r.agentId}
+                      name={r.displayName}
+                      size={32}
+                      status={r.isActive ? "live" : "idle"}
+                    />
+                    <span>
+                      {r.displayName}
+                      {r.isActive ? <span className="ag-pill">Running</span> : null}
+                      {r.eligibility === "insufficient_samples" || warming ? (
+                        <span className="ag-pill ag-pill--warm">Warming up</span>
+                      ) : null}
+                    </span>
                   </span>
                   <span className="ar-metric">
                     {formatHitRate(r.hitRate)} <span className="muted">(n={r.decisionCount})</span>

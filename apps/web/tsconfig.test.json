@@ -10,5 +10,11 @@
     "moduleResolution": "Bundler",
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src/lib/hq-api.ts", "test/**/*"]
+  "include": [
+    "src/lib/hq-api.ts",
+    "src/lib/quant-avatar.ts",
+    "src/lib/marketplace-catalog.ts",
+    "src/lib/marketplace-listings.ts",
+    "test/**/*"
+  ]
 }

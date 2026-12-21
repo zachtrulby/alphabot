@@ -1,15 +1,18 @@
 "use client";
 
 import Link from "next/link";
+import { QuantAvatar } from "../components/quant-avatar";
 
 type Props = {
   name: string | null;
+  agentId?: string | null;
+  slug?: string | null;
   isActive?: boolean;
   onEdit?: () => void;
 };
 
 /** Compact active-agent chip for mind-map header (UX §6.2). */
-export function AgentChip({ name, isActive, onEdit }: Props) {
+export function AgentChip({ name, agentId, slug, isActive, onEdit }: Props) {
   if (!name) {
     return (
       <div className="ag-chip ag-chip--empty">
@@ -22,11 +25,20 @@ export function AgentChip({ name, isActive, onEdit }: Props) {
   }
   return (
     <div className="ag-chip">
-      <div>
-        <div className="ag-chip-kicker">Active agent</div>
-        <div className="ag-chip-name">
-          {name}
-          {isActive ? <span className="ag-pill ag-pill--ok">Running</span> : null}
+      <div className="quant-avatar-inline">
+        <QuantAvatar
+          id={agentId}
+          slug={slug}
+          name={name}
+          size={36}
+          status={isActive ? "live" : "idle"}
+        />
+        <div>
+          <div className="ag-chip-kicker">Active agent</div>
+          <div className="ag-chip-name">
+            {name}
+            {isActive ? <span className="ag-pill ag-pill--ok">Running</span> : null}
+          </div>
         </div>
       </div>
       <div className="row" style={{ gap: "0.35rem" }}>
