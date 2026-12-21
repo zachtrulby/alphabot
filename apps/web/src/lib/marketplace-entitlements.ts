@@ -14,7 +14,7 @@ import {
   getMarketplaceTrait,
   getMarketplaceTonic,
   type MarketplaceItemKind,
-} from "./marketplace-catalog.js";
+} from "./marketplace-catalog";
 
 /** Feature flag — default true on the demo sandbox branch. */
 export function isMarketplaceDemoSandboxEnabled(

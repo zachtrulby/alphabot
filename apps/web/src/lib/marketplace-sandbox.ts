@@ -8,14 +8,14 @@ import {
   canAcquireItem,
   canEquipItem,
   isMarketplaceDemoSandboxEnabled,
-} from "./marketplace-entitlements.js";
+} from "./marketplace-entitlements";
 import {
   catalogItemKind,
   catalogPriceCredits,
   getMarketplaceScroll,
   getMarketplaceTonic,
   getMarketplaceTrait,
-} from "./marketplace-catalog.js";
+} from "./marketplace-catalog";
 
 export const MARKETPLACE_SANDBOX_STORAGE_PREFIX = "alphabot.mkt.sandbox.v1";
 

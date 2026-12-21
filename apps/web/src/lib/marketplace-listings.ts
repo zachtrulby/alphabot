@@ -15,7 +15,7 @@ import {
   type BadgeId,
   type RankTier,
 } from "@alphabot/core-domain";
-import { MARKETPLACE_VALUATION_CUES } from "./marketplace-catalog.js";
+import { MARKETPLACE_VALUATION_CUES } from "./marketplace-catalog";
 
 export type MarketplaceListingTier = "watch" | "climbing" | "listed" | "legacy_premium";
 

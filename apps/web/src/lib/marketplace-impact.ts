@@ -5,7 +5,7 @@
  * Display / playtest only. Does NOT wire into live-preflight, broker execution,
  * settledCashUsd guards, or lossLimitUsd.
  */
-import type { QuantSandboxLoadout } from "./marketplace-sandbox.js";
+import type { QuantSandboxLoadout } from "./marketplace-sandbox";
 
 export const SANDBOX_IMPACT_CASH_USD = 100;
 export const SANDBOX_DEFAULT_MAX_NOTIONAL_USD = 100;
