@@ -23,7 +23,9 @@ import { ProgressionPanel } from "../components/progression-panel";
 import { PriceChart, type ChartBar, type ChartMarker } from "../components/price-chart";
 import { TradeTape, type TapeOutcome } from "../components/trade-tape";
 import { QuantAvatar } from "../../components/quant-avatar";
+import { LoadoutBadges } from "../../components/loadout-badges";
 import type { AgentProgression } from "@/lib/progression";
+import { useMarketplaceSandbox } from "@/lib/use-marketplace-sandbox";
 
 type AgentDetail = AgentSummary & {
   archivedAt?: string | null;
@@ -42,6 +44,7 @@ type PnlSummary = {
 
 export function DeskClient({ agentId }: { agentId: string }) {
   const router = useRouter();
+  const { badgesFor } = useMarketplaceSandbox();
   const [agent, setAgent] = useState<AgentDetail | null>(null);
   const [mode, setMode] = useState<MetricMode>("paper");
   const [modeReady, setModeReady] = useState(false);
@@ -282,6 +285,9 @@ export function DeskClient({ agentId }: { agentId: string }) {
                   Marketplace
                 </Link>
               </p>
+              <div style={{ marginTop: "0.35rem" }}>
+                <LoadoutBadges badges={badgesFor(agent.id)} />
+              </div>
             </div>
           </div>
         </div>
@@ -343,6 +349,7 @@ export function DeskClient({ agentId }: { agentId: string }) {
           progression={progression}
           loading={progressionLoading}
           agentId={agent.id}
+          loadoutBadges={badgesFor(agent.id)}
         />
       </div>
 

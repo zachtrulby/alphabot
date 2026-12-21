@@ -2925,3 +2925,161 @@ button {
   margin-bottom: 0.85rem;
 }
 
+/* Demo sandbox */
+.mkt-sandbox-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 0.85rem 1rem;
+  margin-bottom: 0.85rem;
+  border-radius: 10px;
+  border: 1px dashed color-mix(in srgb, var(--brass) 55%, var(--border));
+  background:
+    linear-gradient(
+      120deg,
+      color-mix(in srgb, var(--brass) 12%, transparent),
+      color-mix(in srgb, var(--panel) 90%, transparent)
+    );
+  animation: mkt-sandbox-in 0.45s ease-out;
+}
+.mkt-sandbox-banner-copy {
+  flex: 1;
+  min-width: 16rem;
+}
+.mkt-sandbox-banner-copy strong {
+  letter-spacing: 0.02em;
+  color: var(--brass);
+}
+.mkt-sandbox-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+}
+.mkt-sandbox-credits {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  padding: 0.25rem 0.55rem;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--brass) 40%, var(--border));
+  color: var(--brass);
+}
+.mkt-sandbox-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+  margin: 0.65rem 0;
+}
+.mkt-card--trait {
+  background:
+    linear-gradient(165deg, color-mix(in srgb, #1a2830 35%, var(--panel)), var(--panel));
+}
+.mkt-loadout-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  align-items: center;
+}
+.mkt-loadout-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding: 0.12rem 0.35rem;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  background: color-mix(in srgb, var(--bg) 40%, var(--panel));
+}
+.mkt-loadout-pill--tonic {
+  border-color: color-mix(in srgb, var(--ok) 35%, var(--border));
+}
+.mkt-loadout-pill--trait {
+  border-color: color-mix(in srgb, var(--brass) 40%, var(--border));
+  color: var(--brass);
+}
+.mkt-loadout-pill--scroll {
+  border-color: color-mix(in srgb, #c45c6a 45%, var(--border));
+  color: color-mix(in srgb, #c45c6a 80%, var(--muted));
+}
+.mkt-loadout-days {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+.mkt-impact {
+  margin-top: 0.65rem;
+}
+.mkt-impact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.55rem;
+}
+.mkt-impact-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  font-size: 0.82rem;
+}
+.mkt-impact-lines {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+  display: grid;
+  gap: 0.2rem;
+}
+.mkt-test-list {
+  margin-top: 0.65rem;
+}
+.mkt-cue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+.mkt-cue-list li {
+  padding: 0.5rem 0.6rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg) 45%, var(--panel));
+}
+.mkt-cue-list li.is-gated {
+  opacity: 0.82;
+  border-style: dashed;
+}
+.mkt-cue-score {
+  font-variant-numeric: tabular-nums;
+  color: var(--brass);
+  font-weight: 600;
+}
+.mkt-cue-bar {
+  margin-top: 0.35rem;
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--border) 70%, transparent);
+  overflow: hidden;
+}
+.mkt-cue-bar > span {
+  display: block;
+  height: 100%;
+  background: color-mix(in srgb, var(--brass) 70%, var(--ok));
+  transition: width 0.35s ease;
+}
+@keyframes mkt-sandbox-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+

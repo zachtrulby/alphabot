@@ -28,6 +28,7 @@ import {
 import { ProgressionStrip } from "./components/progression-strip";
 import { QuantAvatar } from "../components/quant-avatar";
 import type { AgentProgressionSummary } from "@/lib/progression";
+import { useMarketplaceSandbox } from "@/lib/use-marketplace-sandbox";
 
 type FloorAgent = AgentSummary & {
   botStatus?: "running" | "stopped";
@@ -106,6 +107,7 @@ export function FloorClient() {
     isActive?: boolean;
   } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const { badgesFor } = useMarketplaceSandbox();
 
   const lane = workspaceLane(botMode);
   const atCap = runningCount >= maxConcurrent;
@@ -391,7 +393,11 @@ export function FloorClient() {
                     )}
                   </ul>
                 </Link>
-                <ProgressionStrip progression={agent.progression} agentId={agent.id} />
+                <ProgressionStrip
+                  progression={agent.progression}
+                  agentId={agent.id}
+                  loadoutBadges={badgesFor(agent.id)}
+                />
                 <div className="row ag-card-actions">
                   <button
                     className="btn btn-ghost"

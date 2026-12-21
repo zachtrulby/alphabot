@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import type { LoadoutBadge } from "@/lib/marketplace-sandbox";
 import type { AgentProgressionSummary } from "@/lib/progression";
+import { LoadoutBadges } from "../../components/loadout-badges";
 
 const BADGE_SHORT: Record<string, string> = {
   first_verified_trade: "1st",
@@ -16,10 +18,12 @@ type Props = {
   progression?: AgentProgressionSummary | null;
   /** When set, Marketplace Eligible / gate pill links to the Quants Marketplace. */
   agentId?: string;
+  /** Demo sandbox equipped loadout pills. */
+  loadoutBadges?: LoadoutBadge[];
 };
 
 /** Compact Floor-card progression: tier bar, streak, badges, graduation. */
-export function ProgressionStrip({ progression, agentId }: Props) {
+export function ProgressionStrip({ progression, agentId, loadoutBadges }: Props) {
   if (!progression) return null;
 
   const pct = Math.round(Math.min(1, Math.max(0, progression.progressPct)) * 100);
@@ -71,6 +75,11 @@ export function ProgressionStrip({ progression, agentId }: Props) {
           )}
         </span>
       </div>
+      {loadoutBadges && loadoutBadges.length > 0 ? (
+        <div className="prog-strip-row" style={{ marginTop: "0.25rem" }}>
+          <LoadoutBadges badges={loadoutBadges} dense />
+        </div>
+      ) : null}
     </div>
   );
 }

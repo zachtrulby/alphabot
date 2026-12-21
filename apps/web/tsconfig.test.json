@@ -15,6 +15,9 @@
     "src/lib/quant-avatar.ts",
     "src/lib/marketplace-catalog.ts",
     "src/lib/marketplace-listings.ts",
+    "src/lib/marketplace-entitlements.ts",
+    "src/lib/marketplace-sandbox.ts",
+    "src/lib/marketplace-impact.ts",
     "test/**/*"
   ]
 }

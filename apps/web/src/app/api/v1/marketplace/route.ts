@@ -12,11 +12,17 @@ import {
   buildAgentProgressionSummary,
   progressionModeForBotMode,
 } from "@/lib/progression";
-import { MARKETPLACE_SCROLLS, MARKETPLACE_TONICS } from "@/lib/marketplace-catalog";
+import {
+  MARKETPLACE_SCROLLS,
+  MARKETPLACE_TONICS,
+  MARKETPLACE_TRAITS,
+  MARKETPLACE_VALUATION_CUES,
+} from "@/lib/marketplace-catalog";
+import { isMarketplaceDemoSandboxEnabled } from "@/lib/marketplace-entitlements";
 import { buildProvenanceFromSummary } from "@/lib/marketplace-listings";
 import { snapshotForMode, workspaceLane } from "@/lib/gamified-agents";
 
-/** Paper-safe Quants Marketplace aggregate: listings + catalog (no purchases). */
+/** Paper-safe Quants Marketplace aggregate: listings + Floor Chief catalog. */
 export async function GET() {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -99,13 +105,20 @@ export async function GET() {
     return b.ledger.hitRate - a.ledger.hitRate || b.ledger.profitUsd - a.ledger.profitUsd;
   });
 
+  const demoSandbox = isMarketplaceDemoSandboxEnabled();
+
   return NextResponse.json({
     botMode: ws.botMode,
     metricMode: progressionMode,
     paperSafe: true,
+    /** On-chain purchases stay off; demo sandbox uses localStorage entitlements. */
     purchasesEnabled: false,
+    demoSandbox,
+    workspaceId: ws.id,
     listings,
     tonics: MARKETPLACE_TONICS,
+    traits: MARKETPLACE_TRAITS,
     scrolls: MARKETPLACE_SCROLLS,
+    valuationCues: MARKETPLACE_VALUATION_CUES,
   });
 }

@@ -2,12 +2,15 @@
 
 import Link from "next/link";
 import { formatHitRate, formatUsd } from "@/lib/gamified-agents";
+import type { LoadoutBadge } from "@/lib/marketplace-sandbox";
 import type { AgentProgression } from "@/lib/progression";
+import { LoadoutBadges } from "../../components/loadout-badges";
 
 type Props = {
   progression: AgentProgression | null | undefined;
   loading?: boolean;
   agentId?: string;
+  loadoutBadges?: LoadoutBadge[];
 };
 
 function MetricSpark({
@@ -49,7 +52,7 @@ function MetricSpark({
 }
 
 /** Desk panel: rank, streaks, badges, graduation gates, metric trajectory. */
-export function ProgressionPanel({ progression, loading, agentId }: Props) {
+export function ProgressionPanel({ progression, loading, agentId, loadoutBadges }: Props) {
   if (loading && !progression) {
     return (
       <section className="card prog-panel">
@@ -92,6 +95,12 @@ export function ProgressionPanel({ progression, loading, agentId }: Props) {
           </Link>
         )}
       </div>
+
+      {loadoutBadges && loadoutBadges.length > 0 ? (
+        <div style={{ marginTop: "0.35rem" }}>
+          <LoadoutBadges badges={loadoutBadges} />
+        </div>
+      ) : null}
 
       <div className="prog-panel-rank">
         <div className="prog-strip-row">
