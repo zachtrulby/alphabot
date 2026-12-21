@@ -1,10 +1,9 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
-import { HqClient } from "./hq-client";
 
-/** Trading HQ Live view + Simulation Lab — same dashboard, crystal-clear mode banners. */
+/** V2 HQ Live / Sim Lab → V3 Floor (Execution Trace stays at /dashboard/mind-map). */
 export default async function HqPage() {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
-  return <HqClient />;
+  redirect("/dashboard/floor");
 }

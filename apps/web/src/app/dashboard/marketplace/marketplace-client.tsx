@@ -33,8 +33,14 @@ import {
   type MarketplaceSandboxState,
 } from "@/lib/marketplace-sandbox";
 import type { AgentProgressionSummary } from "@/lib/progression";
+import {
+  isMarketplaceScoutMode,
+  loadDay1State,
+  type Day1OnboardingState,
+} from "@/lib/day1-onboarding";
 import { DashboardNav } from "../dashboard-nav";
 import { LoadoutBadges } from "../components/loadout-badges";
+import { ProvenanceAuditStamp } from "../components/provenance-audit-stamp";
 import { QuantAvatar } from "../components/quant-avatar";
 import { QuantProvenance } from "../components/quant-provenance";
 
@@ -67,6 +73,7 @@ export function MarketplaceClient({ initialAgentId }: { initialAgentId?: string 
   const [selectedId, setSelectedId] = useState<string | null>(initialAgentId ?? null);
   const [sandbox, setSandbox] = useState<MarketplaceSandboxState | null>(null);
   const [testListOpen, setTestListOpen] = useState(false);
+  const [day1, setDay1] = useState<Day1OnboardingState | null>(null);
 
   const refresh = useCallback(async () => {
     const r = await api<MarketplaceResponse>("/api/v1/marketplace");
@@ -82,6 +89,9 @@ export function MarketplaceClient({ initialAgentId }: { initialAgentId?: string 
     setData(r.body);
     setMsg(null);
     if (initialAgentId) setSelectedId(initialAgentId);
+    if (r.body.workspaceId) {
+      setDay1(loadDay1State(r.body.workspaceId));
+    }
     if (r.body.demoSandbox && r.body.workspaceId) {
       setSandbox(loadSandboxState(r.body.workspaceId));
     } else {
@@ -130,6 +140,10 @@ export function MarketplaceClient({ initialAgentId }: { initialAgentId?: string 
   const eligibleCount = data?.listings.filter((l) => l.marketplaceEligible).length ?? 0;
   const legacyCount = data?.listings.filter((l) => l.archived).length ?? 0;
   const demoSandbox = Boolean(data?.demoSandbox);
+  const scoutMode = Boolean(
+    day1 && isMarketplaceScoutMode({ day1, demoSandbox }),
+  );
+  const interactive = demoSandbox && !scoutMode;
 
   const applySandbox = (next: MarketplaceSandboxState) => {
     setSandbox(next);
@@ -193,18 +207,29 @@ export function MarketplaceClient({ initialAgentId }: { initialAgentId?: string 
         <div>
           <p className="ag-kicker">Alphabot · paper marketplace</p>
           <h1 style={{ margin: "0.2rem 0 0", fontSize: "1.75rem", letterSpacing: "-0.02em" }}>
-            Quants Marketplace
+            Marketplace
           </h1>
           <p className="muted" style={{ margin: "0.35rem 0 0", maxWidth: "42rem" }}>
-            Floor Chief catalog: Tonics, Trait-Enhancing Abilities, Forbidden Scrolls, and Legacy
-            Provenance cues — grounded in sizeOrder, entryK, T+1 settled cash, and live-preflight.
-            Demo sandbox is local-only; live guards stay untouched.
+            Proven Quants, Tonics, Traits, Forbidden Scrolls, and Wall of Legacies — with Provenance
+            Audit Stamps (OOS Survival · Shrink Hit/PF · DD Velocity · Clean-Feed). Live guards stay
+            untouched.
           </p>
         </div>
         <DashboardNav includeHome={false} />
       </div>
 
-      {demoSandbox ? (
+      {scoutMode ? (
+        <section className="mkt-scout-banner" aria-label="Scout Mode">
+          <strong>Scout Mode · Browse-Only</strong>
+          <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.85rem" }}>
+            Stages 1–2 (pre-First Live Trade): inspect provenance without acquiring. Enable{" "}
+            <code>NEXT_PUBLIC_MARKETPLACE_DEMO_SANDBOX</code> to unlock Stage 3+ interactive
+            playtesting anytime.
+          </p>
+        </section>
+      ) : null}
+
+      {demoSandbox && interactive ? (
         <section className="mkt-sandbox-banner" aria-label="Demo sandbox controls">
           <div className="mkt-sandbox-banner-copy">
             <strong>{DEMO_SANDBOX_BANNER}</strong>
@@ -237,14 +262,8 @@ export function MarketplaceClient({ initialAgentId }: { initialAgentId?: string 
         <Link className="btn btn-ghost" href="/dashboard/floor">
           ← Floor
         </Link>
-        <Link className="btn btn-ghost" href="/dashboard/legacies">
-          Wall of Legacies
-        </Link>
-        <Link className="btn btn-ghost" href="/dashboard/campus">
-          Campus
-        </Link>
         <span className="ag-pill ag-pill--ok">
-          {demoSandbox ? "Demo sandbox" : "Paper-safe preview"}
+          {scoutMode ? "Scout Mode" : demoSandbox ? "Demo sandbox" : "Paper-safe preview"}
         </span>
         {eligibleCount > 0 ? (
           <span className="prog-grad prog-grad--ok">{eligibleCount} listed-ready</span>
@@ -312,12 +331,28 @@ export function MarketplaceClient({ initialAgentId }: { initialAgentId?: string 
                         <span className="mkt-list-copy">
                           <strong>{l.displayName}</strong>
                           <span className="muted">
-                            {(l.ledger.hitRate * 100).toFixed(0)}% · n={l.ledger.tradeCount} ·{" "}
+                            n={l.ledger.tradeCount} ·{" "}
                             <span className={`mkt-tier mkt-tier--${l.valuation.tier}`}>
                               {l.valuation.label}
                             </span>
                             {l.archived ? " · Legacy" : ""}
                           </span>
+                          <ProvenanceAuditStamp
+                            dense
+                            input={{
+                              hitRate: l.ledger.hitRate,
+                              tradeCount: l.ledger.tradeCount,
+                              profitUsd: l.ledger.profitUsd,
+                              maxDrawdownPct: l.ledger.maxDrawdownPct,
+                              marketplaceEligible: l.marketplaceEligible,
+                              archived: l.archived,
+                              tier: String(l.rank.tier),
+                              badgesUnlocked: l.badgesUnlocked.length,
+                              bestWinStreak: l.streaks.bestWinStreak,
+                              cleanFeed: true,
+                              t1Hygiene: true,
+                            }}
+                          />
                           <LoadoutBadges badges={badges} dense />
                         </span>
                         <span className="mkt-ask muted">{l.valuation.estimateCredits} cr</span>
@@ -336,7 +371,7 @@ export function MarketplaceClient({ initialAgentId }: { initialAgentId?: string 
                   showDeskLink
                   loadoutBadges={selectedBadges}
                 />
-                {demoSandbox ? (
+                {interactive ? (
                   <div className="mkt-sandbox-tools">
                     <button
                       className="btn"
@@ -414,9 +449,14 @@ export function MarketplaceClient({ initialAgentId }: { initialAgentId?: string 
             Temporary session buffs (trading-day duration). Acquire with demo credits, then equip onto
             a selected quant. Seed-survival, T+1 settlement, and live-preflight remain non-negotiable.
           </p>
-          {!selected && demoSandbox ? (
+          {!selected && interactive ? (
             <p className="muted" style={{ fontSize: "0.85rem" }}>
               Select a quant on the Listings tab to equip tonics.
+            </p>
+          ) : null}
+          {scoutMode ? (
+            <p className="muted" style={{ fontSize: "0.85rem" }}>
+              Scout Mode — browse tonics without acquiring until First Live Trade or demo sandbox.
             </p>
           ) : null}
           <div className="mkt-catalog-grid">
@@ -445,7 +485,7 @@ export function MarketplaceClient({ initialAgentId }: { initialAgentId?: string 
                   </p>
                   <div className="row mkt-card-foot" style={{ gap: "0.4rem", flexWrap: "wrap" }}>
                     <span className="mkt-ask">{t.priceCredits} cr</span>
-                    {demoSandbox ? (
+                    {interactive ? (
                       <>
                         <button
                           className="btn"
@@ -465,8 +505,8 @@ export function MarketplaceClient({ initialAgentId }: { initialAgentId?: string 
                         </button>
                       </>
                     ) : (
-                      <button className="btn" type="button" disabled title="Purchases off">
-                        Preview only
+                      <button className="btn" type="button" disabled title="Scout Mode / purchases off">
+                        {scoutMode ? "Browse only" : "Preview only"}
                       </button>
                     )}
                   </div>
@@ -503,7 +543,7 @@ export function MarketplaceClient({ initialAgentId }: { initialAgentId?: string 
                   <p style={{ margin: "0.35rem 0 0", fontSize: "0.8rem" }}>{t.mechanic}</p>
                   <div className="row mkt-card-foot" style={{ gap: "0.4rem", flexWrap: "wrap" }}>
                     <span className="mkt-ask">{t.priceCredits} cr</span>
-                    {demoSandbox ? (
+                    {interactive ? (
                       <>
                         <button
                           className="btn"
@@ -524,7 +564,7 @@ export function MarketplaceClient({ initialAgentId }: { initialAgentId?: string 
                       </>
                     ) : (
                       <button className="btn" type="button" disabled>
-                        Preview only
+                        {scoutMode ? "Browse only" : "Preview only"}
                       </button>
                     )}
                   </div>
@@ -585,7 +625,7 @@ export function MarketplaceClient({ initialAgentId }: { initialAgentId?: string 
                   </div>
                   <div className="row mkt-card-foot" style={{ gap: "0.4rem", flexWrap: "wrap" }}>
                     <span className="mkt-ask">{s.priceCredits} cr</span>
-                    {demoSandbox ? (
+                    {interactive ? (
                       <>
                         <button
                           className="btn"
@@ -611,7 +651,7 @@ export function MarketplaceClient({ initialAgentId }: { initialAgentId?: string 
                       </>
                     ) : (
                       <button className="btn" type="button" disabled>
-                        {earned ? "Already earned" : "Preview only"}
+                        {earned ? "Already earned" : scoutMode ? "Browse only" : "Preview only"}
                       </button>
                     )}
                   </div>
