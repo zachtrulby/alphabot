@@ -140,6 +140,55 @@ export const equityPresets = {
   } satisfies StrategyProfile,
 };
 
+/**
+ * Detect CEX-style crypto pairs that US-equity IEX / Alpaca feeds reject
+ * (`BTC/USDT`, `ETH-USD`, etc.). Plain equity tickers (F, SOFI, SPLG) pass.
+ */
+export function isCryptoTradingSymbol(symbol: string): boolean {
+  const s = symbol.trim().toUpperCase();
+  if (!s) return false;
+  if (s.includes("/")) {
+    const quote = s.split("/")[1] ?? "";
+    return (
+      quote === "USDT" ||
+      quote === "USDC" ||
+      quote === "USD" ||
+      quote === "BTC" ||
+      quote === "ETH" ||
+      quote === "EUR" ||
+      quote === "PERP"
+    );
+  }
+  // Hyphenated crypto pairs (e.g. BTC-USD) — not US equity tickers.
+  if (s.includes("-")) {
+    const quote = s.split("-")[1] ?? "";
+    return quote === "USDT" || quote === "USDC" || quote === "USD" || quote === "BTC" || quote === "ETH";
+  }
+  return false;
+}
+
+/** Drop crypto pairs; if none remain, fall back to equity preset symbols. */
+export function ensureUsEquitySymbols(
+  symbols: readonly string[],
+  fallback: readonly string[] = equityPresets.conservative.symbols,
+): string[] {
+  const cleaned = [
+    ...new Set(symbols.map((s) => s.trim()).filter((s) => s && !isCryptoTradingSymbol(s))),
+  ];
+  return cleaned.length > 0 ? cleaned : [...fallback];
+}
+
+/** Rewrite a strategy profile onto US-equity symbols (Office / Floor hire safety). */
+export function toUsEquityStrategyProfile(
+  profile: StrategyProfile,
+  fallbackSymbols: readonly string[] = equityPresets.conservative.symbols,
+): StrategyProfile {
+  return {
+    ...profile,
+    symbols: ensureUsEquitySymbols(profile.symbols, fallbackSymbols),
+  };
+}
+
 export const venueKindSchema = z.enum(["cex", "prediction", "defi", "broker", "market_data"]);
 export type VenueKind = z.infer<typeof venueKindSchema>;
 

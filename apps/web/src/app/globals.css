@@ -3579,3 +3579,9 @@ button {
     animation: none;
   }
 }
+
+.floor-tape-detail {
+  display: inline;
+  font-size: 0.78rem;
+  margin-left: 0.15rem;
+}

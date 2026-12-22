@@ -171,18 +171,18 @@ export function blankStrategyConfig(name = "Custom agent"): StrategyProfile {
   return {
     version: 1,
     name,
-    symbols: ["BTC/USDT"],
+    symbols: ["SPLG", "SCHD", "XLF"],
     timeframes: ["1h", "24h"],
     monteCarloPaths: 2000,
-    maxNotionalUsd: 1000,
-    maxDailyOrders: 40,
+    maxNotionalUsd: 100,
+    maxDailyOrders: 6,
     maxDrawdownPct: 15,
     stdDevEntryMultiplier: 1.5,
-    sentimentWeight: 0.2,
+    sentimentWeight: 0.1,
     window1h: 20,
     window24h: 10,
-    slippageBps: 12,
-    feeBps: 5,
+    slippageBps: 15,
+    feeBps: 1,
   };
 }
 

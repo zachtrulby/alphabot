@@ -22,6 +22,8 @@
     "src/lib/path-to-first-live-trade.ts",
     "src/lib/provenance-audit-stamp.ts",
     "src/lib/live-readiness-ui.ts",
+    "src/lib/floor-live-scan.ts",
+    "src/lib/office-candidates-config.ts",
     "test/**/*"
   ]
 }

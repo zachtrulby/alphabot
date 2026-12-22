@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { StrategyProfile } from "@alphabot/core-domain";
-import { strategyPresets } from "@alphabot/core-domain";
+import { equityPresets } from "@alphabot/core-domain";
 import { api, errText } from "@/lib/api-client";
 import {
   blankStrategyConfig,
@@ -42,17 +42,14 @@ import {
 import { ProgressionStrip } from "./components/progression-strip";
 import type { AgentProgressionSummary } from "@/lib/progression";
 import { useMarketplaceSandbox } from "@/lib/use-marketplace-sandbox";
+import { formatScanAge, type FloorLiveScan, type FloorTapePeek } from "@/lib/floor-live-scan";
 
 type FloorAgent = AgentSummary & {
   botStatus?: "running" | "stopped";
   botInstanceId?: string | null;
-  tapePeek?: {
-    id: string;
-    symbol: string;
-    side: string;
-    pnlUsd: number;
-    resolvedAt: string;
-  }[];
+  tapePeek?: FloorTapePeek[];
+  liveScan?: FloorLiveScan | null;
+  closedTradeCount?: number;
   spark?: number[];
   sessionPnlUsd?: number;
   totalPnlUsd?: number;
@@ -77,22 +74,50 @@ type WorkspaceSnap = {
 };
 
 const BASIC_STRATEGY_SEED: AgentEditorCreateSeed = {
-  config: { ...strategyPresets.conservative, name: "Basic strategy" },
+  config: { ...equityPresets.conservative, name: "Basic strategy" },
   displayName: "Basic strategy",
   origin: "preset",
   presetKey: "basic-strategy",
 };
 
 function liveStateBadge(agent: FloorAgent): { label: string; className: string } {
-  if (agent.botStatus === "running") {
-    const session = agent.sessionPnlUsd ?? 0;
-    if (session < 0) return { label: "Cooldown", className: "floor-state floor-state--cooldown" };
-    if ((agent.tapePeek?.length ?? 0) > 0 && (agent.tapePeek?.[0]?.side === "buy" || session > 0)) {
+  if (agent.botStatus !== "running") {
+    return { label: "Idle", className: "floor-state floor-state--idle" };
+  }
+  const scan = agent.liveScan;
+  if (scan && !scan.stale) {
+    if (scan.kind === "error") {
+      return { label: "Error", className: "floor-state floor-state--cooldown" };
+    }
+    if (scan.kind === "buy") {
       return { label: "Holding", className: "floor-state floor-state--holding" };
     }
-    return { label: "Scanning", className: "floor-state floor-state--scanning" };
+    if (scan.kind === "hold") {
+      return { label: "Scanning", className: "floor-state floor-state--scanning" };
+    }
   }
-  return { label: "Idle", className: "floor-state floor-state--idle" };
+  const session = agent.sessionPnlUsd ?? 0;
+  if (session < 0) return { label: "Cooldown", className: "floor-state floor-state--cooldown" };
+  const top = agent.tapePeek?.[0];
+  if (top && (top.side === "buy" || top.side === "hold") && Math.abs(top.pnlUsd) > 1e-9) {
+    return { label: "Holding", className: "floor-state floor-state--holding" };
+  }
+  return { label: "Scanning", className: "floor-state floor-state--scanning" };
+}
+
+function floorStatsLine(agent: FloorAgent, snap: { hitRate: number; decisionCount: number } | null): string {
+  if (snap) {
+    return `${formatHitRate(snap.hitRate)} hit · n=${snap.decisionCount}`;
+  }
+  const scan = agent.liveScan;
+  if (scan && !scan.stale) {
+    const age = formatScanAge(scan.at);
+    return age ? `scanning · checked ${age}` : "scanning";
+  }
+  if (agent.botStatus === "running") {
+    return "waiting for ticks…";
+  }
+  return "No closed trades yet";
 }
 
 function Spark({ values }: { values: number[] }) {
@@ -508,33 +533,37 @@ export function FloorClient() {
                     </span>
                     {" · "}
                     <span>today {formatUsd(agent.sessionPnlUsd ?? 0)}</span>
-                    {snap ? (
-                      <>
-                        {" · "}
-                        {formatHitRate(snap.hitRate)} hit · n={snap.decisionCount}
-                      </>
-                    ) : (
-                      " · waiting for ticks…"
-                    )}
+                    {" · "}
+                    {floorStatsLine(agent, snap)}
                   </div>
                   <ul className="floor-tape-peek">
                     {peek.length === 0 ? (
-                      <li className="muted">No recent activity</li>
+                      <li className="muted">
+                        {agent.botStatus === "running" ? "No closed trades yet" : "No recent activity"}
+                      </li>
                     ) : (
                       peek.map((t) => (
                         <li key={t.id}>
                           <span
                             className={
-                              t.pnlUsd > 0
-                                ? "ok"
-                                : t.pnlUsd < 0 || t.side === "sell"
-                                  ? "bad"
-                                  : "muted"
+                              t.side === "error"
+                                ? "bad"
+                                : t.pnlUsd > 0
+                                  ? "ok"
+                                  : t.pnlUsd < 0 || t.side === "sell"
+                                    ? "bad"
+                                    : "muted"
                             }
                           >
                             {t.side.toUpperCase()} {t.symbol}
                           </span>{" "}
-                          <span className={t.pnlUsd >= 0 ? "ok" : "bad"}>{formatUsd(t.pnlUsd)}</span>
+                          {t.live && t.detail ? (
+                            <span className="muted floor-tape-detail" title={t.detail}>
+                              {t.detail.length > 48 ? `${t.detail.slice(0, 48)}…` : t.detail}
+                            </span>
+                          ) : (
+                            <span className={t.pnlUsd >= 0 ? "ok" : "bad"}>{formatUsd(t.pnlUsd)}</span>
+                          )}
                         </li>
                       ))
                     )}
