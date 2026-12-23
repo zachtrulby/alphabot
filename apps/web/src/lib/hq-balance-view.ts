@@ -13,7 +13,8 @@ export type HqMode = "paper" | "live";
 export type HqRange = "1d" | "1w" | "1m" | "all";
 export type HqDataStatus = "ok" | "empty" | "stale" | "unavailable";
 
-export type HqPoint = { at: string; ms: number; cash: number | null; positionsValue: number | null; totalBalance: number | null };
+export type HqPointKind = "recorded" | "reconstructed" | "live" | "reset";
+export type HqPoint = { at: string; ms: number; cash: number | null; positionsValue: number | null; totalBalance: number | null; kind?: HqPointKind };
 export type HqTrade = {
   id: string;
   at: string;
@@ -36,6 +37,8 @@ export type HqHistory = {
   status: HqDataStatus;
   /** Why data is unavailable, when the client itself rejected or failed to load it. */
   problem: string | null;
+  /** Extra line data from GET /api/v1/balance-line, when it loaded. */
+  line?: HqLine | null;
 };
 
 export const HQ_RANGES: { id: HqRange; label: string; long: string }[] = [
@@ -215,7 +218,7 @@ export function buildTicker(h: HqHistory): TickerRow[] {
   const rows: TickerRow[] = [];
   for (const t of h.trades) {
     const who = t.botName ?? "Quant";
-    const qty = t.quantity != null ? `${t.quantity} ` : "";
+    const qty = t.quantity != null ? `${formatQty(t.quantity)} ` : "";
     rows.push({
       id: `t:${t.id}`,
       kind: t.side === "sell" ? "sell" : "buy",
@@ -236,23 +239,62 @@ export function buildTicker(h: HqHistory): TickerRow[] {
     if (Math.abs(delta) < 0.005) continue;
     const traded = h.trades.some((t) => t.ms > prev.ms && t.ms <= cur.ms);
     if (traded) continue;
+    // Reconstructed points are market-price valuations between trades, not recorded balance changes.
+    if (cur.kind === "reconstructed" || prev.kind === "reconstructed" || prev.kind === "reset") continue;
     rows.push({
       id: `b:${cur.at}`,
       kind: "balance",
       ms: cur.ms,
       at: cur.at,
       label: "Balance change",
-      detail: "Between balance snapshots",
+      detail: cur.kind === "live" ? "Live value from quotes" : "Between balance snapshots",
       deltaUsd: delta,
       balanceAfter: cur.totalBalance,
       tradeId: null,
     });
   }
+  // Flows from the balance line: cash in/out, balance after each trade, and the reset boundary.
+  const line = h.line;
+  if (line) {
+    const byId = new Map(line.flows.map((f) => [f.id, f]));
+    for (const r of rows) {
+      if (!r.tradeId) continue;
+      const f = byId.get(r.tradeId);
+      if (!f) continue;
+      const t = h.trades.find((x) => x.id === r.tradeId);
+      r.balanceAfter = f.balanceAfter;
+      const parts: string[] = [];
+      if (f.quantity != null && t) parts.push(`${formatQty(f.quantity)} ${t.symbol}${f.price != null ? " @ " + formatUsd(f.price) : ""}`);
+      else if (r.detail) parts.push(r.detail);
+      if (f.cashFlowUsd != null) parts.push(f.cashFlowUsd < 0 ? "cash out " + formatUsd(-f.cashFlowUsd) : "cash in " + formatUsd(f.cashFlowUsd));
+      if (f.beforeReset) parts.push("before paper reset");
+      if (parts.length) r.detail = parts.join(" · ");
+      if (f.beforeReset) {
+        r.label = r.label + " (before reset)";
+        r.balanceAfter = null;
+      }
+    }
+    const firstMs = h.points.length ? h.points[0]!.ms : null;
+    if (line.reset && line.mode === "paper" && (firstMs == null || line.reset.ms >= firstMs - 1000)) {
+      rows.push({
+        id: "reset",
+        kind: "balance",
+        ms: line.reset.ms,
+        at: line.reset.at,
+        label: "Paper balance reset",
+        detail: line.reset.cashUsd != null ? "Paper cash set to " + formatUsd(line.reset.cashUsd) : "Paper cash reset",
+        deltaUsd: null,
+        balanceAfter: line.reset.cashUsd,
+        tradeId: null,
+      });
+    }
+  }
   rows.sort((a, b) => b.ms - a.ms || a.id.localeCompare(b.id));
   return rows;
 }
 
-export type ChartMarker = { tradeId: string; x: number; y: number | null; side: string; label: string };
+export type ChartMarker = { tradeId: string; x: number; y: number | null; side: string; label: string; beforeReset?: boolean };
+export type ResetMarker = { x: number; label: string };
 
 export type ChartGeometry = {
   width: number;
@@ -275,6 +317,11 @@ export type ChartModel = {
   xTicks: { x: number; ms: number }[];
   startLine: { y: number; value: number } | null;
   lastPoint: { x: number; y: number; value: number } | null;
+  /** True when the newest drawn point is a live valuation. */
+  lastIsLive: boolean;
+  /** Dashed reconstructed segments (history rebuilt from records and market prices). */
+  reconstructedSegments: string[];
+  resetMarker: ResetMarker | null;
   hasLine: boolean;
   minMs: number;
   maxMs: number;
@@ -283,7 +330,8 @@ export type ChartModel = {
 /** Build SVG geometry for the balance line plus trade markers. */
 export function buildChart(h: HqHistory, g: ChartGeometry = DEFAULT_CHART): ChartModel {
   const known = h.points.filter((p) => p.totalBalance != null);
-  const times = [...h.points.map((p) => p.ms), ...h.trades.map((t) => t.ms)];
+  const beforeResetIds = new Set((h.line?.flows ?? []).filter((f) => f.beforeReset).map((f) => f.id));
+  const times = [...h.points.map((p) => p.ms), ...h.trades.filter((t) => !beforeResetIds.has(t.id)).map((t) => t.ms)];
   let minMs = times.length ? Math.min(...times) : 0;
   let maxMs = times.length ? Math.max(...times) : 1;
   if (maxMs - minMs < 60_000) {
@@ -291,11 +339,21 @@ export function buildChart(h: HqHistory, g: ChartGeometry = DEFAULT_CHART): Char
     maxMs += 30 * 60_000;
   }
   const values = known.map((p) => p.totalBalance!);
-  if (h.startingBalance != null) values.push(h.startingBalance);
   let lo = values.length ? Math.min(...values) : 0;
   let hi = values.length ? Math.max(...values) : 1;
+  const dataSpan = hi - lo;
+  // Include the starting balance only when it does not squash the data's own movement.
+  if (h.startingBalance != null) {
+    const sLo = Math.min(lo, h.startingBalance);
+    const sHi = Math.max(hi, h.startingBalance);
+    if (dataSpan <= 0 || sHi - sLo <= dataSpan * 3) {
+      lo = sLo;
+      hi = sHi;
+    }
+  }
   const span = hi - lo;
-  const pad = span > 0 ? span * 0.15 : Math.max(Math.abs(hi) * 0.01, 1);
+  // Flat data: a modest band so the flat line sits mid-chart. Moving data: fit closely.
+  const pad = span > 1e-9 ? span * 0.12 : Math.max(Math.abs(hi) * 0.002, 0.25);
   lo -= pad;
   hi += pad;
 
@@ -305,32 +363,57 @@ export function buildChart(h: HqHistory, g: ChartGeometry = DEFAULT_CHART): Char
   const y = (v: number) => g.padTop + (1 - (v - lo) / (hi - lo)) * innerH;
 
   const segments: string[] = [];
+  const reconstructedSegments: string[] = [];
   let cur: string[] = [];
+  let curRecon = false;
+  const flush = () => {
+    if (cur.length > 1) (curRecon ? reconstructedSegments : segments).push(cur.join(" "));
+    else if (cur.length === 1) segments.push(cur[0]! + " " + cur[0]!.replace(/^M/, "L"));
+    cur = [];
+  };
+  let prev: HqPoint | null = null;
   for (const p of h.points) {
     if (p.totalBalance == null) {
-      if (cur.length) segments.push(cur.join(" "));
-      cur = [];
+      flush();
+      prev = null;
       continue;
     }
-    cur.push(`${cur.length ? "L" : "M"}${x(p.ms).toFixed(1)},${y(p.totalBalance).toFixed(1)}`);
+    const recon = p.kind === "reconstructed" || p.kind === "reset" || prev?.kind === "reconstructed" || prev?.kind === "reset";
+    const pt = `${x(p.ms).toFixed(1)},${y(p.totalBalance).toFixed(1)}`;
+    if (cur.length === 0) {
+      cur.push("M" + pt);
+      curRecon = recon;
+    } else if (recon !== curRecon) {
+      const lastCmd = cur[cur.length - 1]!;
+      flush();
+      cur.push("M" + lastCmd.replace(/^L/, ""));
+      cur.push("L" + pt);
+      curRecon = recon;
+    } else {
+      cur.push("L" + pt);
+    }
+    prev = p;
   }
-  if (cur.length) segments.push(cur.join(" "));
+  flush();
 
+  const flowById = new Map((h.line?.flows ?? []).map((f) => [f.id, f]));
   const markers: ChartMarker[] = h.trades.map((t) => {
     const before = balanceAtOrBefore(h.points, t.ms);
+    const beforeReset = flowById.get(t.id)?.beforeReset === true;
     return {
       tradeId: t.id,
       x: x(t.ms),
-      y: before != null ? y(before) : null,
+      y: beforeReset ? null : before != null ? y(before) : null,
       side: t.side,
-      label: `${t.side === "buy" ? "Buy" : t.side === "sell" ? "Sell" : t.side} ${t.quantity != null ? t.quantity + " " : ""}${t.symbol}${t.botName ? " · " + t.botName : ""}`,
+      beforeReset,
+      label: `${t.side === "buy" ? "Buy" : t.side === "sell" ? "Sell" : t.side} ${t.quantity != null ? formatQty(t.quantity) + " " : ""}${t.symbol}${t.botName ? " · " + t.botName : ""}${beforeReset ? " (before paper reset)" : ""}`,
     };
   });
 
-  const yTicks = [0, 0.5, 1].map((f) => {
-    const v = lo + (hi - lo) * f;
-    return { y: y(v), value: v };
-  });
+  const yTicks = niceTicks(lo, hi, 4).map((v) => ({ y: y(v), value: v }));
+  const reset = h.line?.reset ?? null;
+  const resetMarker: ResetMarker | null =
+    reset && reset.ms >= minMs && reset.ms <= maxMs ? { x: x(reset.ms), label: "Paper reset" + (reset.cashUsd != null ? " " + formatUsd(reset.cashUsd) : "") } : null;
   const xTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => {
     const ms = minMs + (maxMs - minMs) * f;
     return { x: x(ms), ms };
@@ -341,8 +424,11 @@ export function buildChart(h: HqHistory, g: ChartGeometry = DEFAULT_CHART): Char
     markers,
     yTicks,
     xTicks,
-    startLine: h.startingBalance != null ? { y: y(h.startingBalance), value: h.startingBalance } : null,
+    startLine: h.startingBalance != null && h.startingBalance >= lo && h.startingBalance <= hi ? { y: y(h.startingBalance), value: h.startingBalance } : null,
     lastPoint: last ? { x: x(last.ms), y: y(last.totalBalance!), value: last.totalBalance! } : null,
+    lastIsLive: last?.kind === "live",
+    reconstructedSegments,
+    resetMarker,
     hasLine: known.length > 0,
     minMs,
     maxMs,
@@ -396,3 +482,157 @@ export function statusMessage(h: HqHistory): string | null {
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// Live balance line (GET /api/v1/balance-line)
+// ---------------------------------------------------------------------------
+
+export type HqFlow = {
+  id: string;
+  at: string | null;
+  ms: number | null;
+  symbol: string | null;
+  side: string | null;
+  botName: string | null;
+  cashFlowUsd: number | null;
+  balanceAfter: number | null;
+  quantity: number | null;
+  price: number | null;
+  realizedPnl: number | null;
+  beforeReset: boolean;
+};
+
+export type HqLive = {
+  live: boolean;
+  quoteState: "fresh" | "stale" | "missing" | "closed" | "none";
+  marketOpen: boolean;
+  holdings: { symbol: string; qty: number; price: number | null; quoteAt: string | null }[];
+  allCash: boolean;
+  balance: number | null;
+  updatedAt: string | null;
+  message: string | null;
+  refreshSeconds: number;
+};
+
+export type HqLine = {
+  mode: HqMode;
+  points: HqPoint[];
+  flows: HqFlow[];
+  reset: { at: string; ms: number; cashUsd: number | null } | null;
+  tradesBeforeReset: number;
+  startingBalance: number | null;
+  reconciliation: { status: string; detail: string | null };
+  live: HqLive | null;
+  notes: string[];
+};
+
+/** Validate a balance-line body for the requested mode. Returns null when unusable or for the other mode. */
+export function parseBalanceLine(body: unknown, requestedMode: HqMode): HqLine | null {
+  if (!body || typeof body !== "object") return null;
+  const b = body as Record<string, unknown>;
+  if (b.mode !== requestedMode || !Array.isArray(b.points)) return null;
+  const points: HqPoint[] = [];
+  for (const p of b.points) {
+    if (!p || typeof p !== "object") continue;
+    const r = p as Record<string, unknown>;
+    const ms = msOf(r.at);
+    if (ms == null) continue;
+    const k = r.kind;
+    const kind: HqPointKind = k === "reconstructed" || k === "live" || k === "reset" ? k : "recorded";
+    points.push({ at: r.at as string, ms, cash: num(r.cash), positionsValue: num(r.positionsValue), totalBalance: num(r.totalBalance), kind });
+  }
+  points.sort((a, c) => a.ms - c.ms);
+  const flows: HqFlow[] = [];
+  for (const f of Array.isArray(b.flows) ? b.flows : []) {
+    if (!f || typeof f !== "object") continue;
+    const r = f as Record<string, unknown>;
+    const id = str(r.id);
+    if (!id) continue;
+    flows.push({
+      id,
+      at: str(r.at),
+      ms: msOf(r.at),
+      symbol: str(r.symbol),
+      side: str(r.side),
+      botName: str(r.botName),
+      cashFlowUsd: num(r.cashFlowUsd),
+      balanceAfter: num(r.balanceAfter),
+      quantity: num(r.quantity),
+      price: num(r.price),
+      realizedPnl: num(r.realizedPnl),
+      beforeReset: r.beforeReset === true,
+    });
+  }
+  const rr = b.reset && typeof b.reset === "object" ? (b.reset as Record<string, unknown>) : null;
+  const resetMs = rr ? msOf(rr.at) : null;
+  const lv = b.live && typeof b.live === "object" ? (b.live as Record<string, unknown>) : null;
+  const qs = lv ? lv.quoteState : null;
+  const live: HqLive | null = lv
+    ? {
+        live: lv.live === true,
+        quoteState: qs === "fresh" || qs === "stale" || qs === "missing" || qs === "closed" ? qs : "none",
+        marketOpen: lv.marketOpen === true,
+        holdings: Array.isArray(lv.holdings)
+          ? (lv.holdings as unknown[]).map((h) => {
+              const x = (h ?? {}) as Record<string, unknown>;
+              return { symbol: typeof x.symbol === "string" ? x.symbol : "?", qty: num(x.qty) ?? 0, price: num(x.price), quoteAt: str(x.quoteAt) };
+            })
+          : [],
+        allCash: lv.allCash === true,
+        balance: num(lv.balance),
+        updatedAt: str(lv.updatedAt),
+        message: str(lv.message),
+        refreshSeconds: num(lv.refreshSeconds) ?? 30,
+      }
+    : null;
+  const rec = b.reconciliation && typeof b.reconciliation === "object" ? (b.reconciliation as Record<string, unknown>) : {};
+  return {
+    mode: requestedMode,
+    points,
+    flows,
+    reset: rr && resetMs != null ? { at: rr.at as string, ms: resetMs, cashUsd: num(rr.cashUsd) } : null,
+    tradesBeforeReset: num(b.tradesBeforeReset) ?? 0,
+    startingBalance: num(b.startingBalance),
+    reconciliation: { status: typeof rec.status === "string" ? rec.status : "not_checked", detail: str(rec.detail) },
+    live,
+    notes: Array.isArray(b.notes) ? (b.notes as unknown[]).filter((n): n is string => typeof n === "string") : [],
+  };
+}
+
+/**
+ * History used for drawing: the line's points (recorded + reconstructed + live) when the line loaded,
+ * otherwise the recorded snapshots alone. Trades come from balance history.
+ */
+export function withLine(h: HqHistory, line: HqLine | null): HqHistory {
+  if (!line || line.mode !== h.mode) return { ...h, line: null };
+  const usePoints = line.points.some((p) => p.totalBalance != null);
+  const status: HqDataStatus = usePoints && h.status !== "ok" ? "ok" : h.status;
+  return {
+    ...h,
+    points: usePoints ? line.points : h.points,
+    startingBalance: usePoints && line.startingBalance != null ? line.startingBalance : h.startingBalance,
+    status,
+    line,
+  };
+}
+
+/** Readable share quantity: at most 4 decimals for quantities of 1 or more, never 15 decimals. */
+export function formatQty(q: number | null | undefined): string {
+  if (q == null || !Number.isFinite(q)) return "";
+  const abs = Math.abs(q);
+  const digits = abs >= 1 ? 4 : abs >= 0.01 ? 5 : 8;
+  return Number(q.toFixed(digits)).toLocaleString("en-US", { maximumFractionDigits: digits });
+}
+
+/** Round axis ticks that cover [lo, hi]. */
+export function niceTicks(lo: number, hi: number, count = 4): number[] {
+  const span = hi - lo;
+  if (!(span > 0)) return [lo];
+  const raw = span / count;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw / mag;
+  const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10) * mag;
+  const out: number[] = [];
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9; v += step) out.push(Math.round(v * 1e6) / 1e6);
+  return out;
+}

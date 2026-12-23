@@ -3716,3 +3716,9 @@ button {
 .floor-desk-details[open] > summary { margin-bottom: 0.6rem; }
 .floor-desk-details .floor-cro-banner, .floor-desk-details .path-bar { margin-bottom: 0.75rem; }
 .thq-board-open { font-weight: 600; }
+.thq-line-reconstructed { stroke-dasharray: 5 4; stroke: #aeb9c9; }
+.thq-reset { stroke: rgba(255,255,255,0.35); stroke-dasharray: 2 4; }
+.thq-end-dot { fill: #dbe4f0; }
+.thq-live-dot { fill: #34d399; }
+.thq-live-halo { fill: rgba(52,211,153,0.25); }
+.thq-small.warn { color: #fbbf24; }
