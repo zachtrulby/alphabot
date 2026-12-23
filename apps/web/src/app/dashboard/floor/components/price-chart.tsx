@@ -27,6 +27,10 @@ type Props = {
   timeframe: string;
   seeded?: boolean;
   loading?: boolean;
+  /** "ok" | "empty" | "unavailable" from the chart API; anything but ok shows an honest no-data message. */
+  status?: string | null;
+  reason?: string | null;
+  source?: string | null;
 };
 
 const W = 640;
@@ -40,7 +44,7 @@ function markerColor(kind: ChartMarker["kind"], side: string | null): string {
   return "var(--ok)";
 }
 
-export function PriceChart({ bars, markers, symbol, timeframe, seeded, loading }: Props) {
+export function PriceChart({ bars, markers, symbol, timeframe, loading, status, reason, source }: Props) {
   const geom = useMemo(() => {
     if (bars.length < 2) return null;
     const closes = bars.map((b) => b.close);
@@ -121,13 +125,17 @@ export function PriceChart({ bars, markers, symbol, timeframe, seeded, loading }
           {symbol} <span className="muted" style={{ fontWeight: 400, fontSize: "0.8rem" }}>{timeframe}</span>
         </h2>
         <span className="muted" style={{ fontSize: "0.75rem" }}>
-          {loading ? "Loading…" : seeded ? "seeded OHLCV · poll" : "OHLCV · poll"}
+          {loading ? "Loading…" : status && status !== "ok" ? "no data" : source ? "real prices · " + source : "real prices"}
           {geom ? ` · last ${geom.last.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : ""}
         </span>
       </div>
       {!geom ? (
         <p className="muted" style={{ marginBottom: 0 }}>
-          {loading ? "Loading bars…" : "No bars yet for this symbol."}
+          {loading
+            ? "Loading bars…"
+            : status === "unavailable"
+              ? (reason ?? "Real price data is unavailable right now.")
+              : (reason ?? "No real price data for this symbol yet.")}
         </p>
       ) : (
         <svg

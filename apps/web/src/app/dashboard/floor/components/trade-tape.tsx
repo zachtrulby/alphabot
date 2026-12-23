@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { formatUsd } from "@/lib/gamified-agents";
+import { formatTapePnlPct } from "@/lib/trade-tape";
 import type { MetricMode } from "@/lib/gamified-agents";
 
 export type TapeOutcome = {
@@ -11,6 +12,8 @@ export type TapeOutcome = {
   hit: boolean;
   pnlUsd: number;
   notionalUsd: number;
+  /** pnl / notional in percent, rounded to 2 decimals; null when unknown. */
+  pnlPct?: number | null;
   resolvedAt: string;
   metricMode: string;
 };
@@ -137,6 +140,7 @@ export function TradeTape({ agentId, mode, initial }: Props) {
                 </td>
                 <td align="right" className={o.pnlUsd >= 0 ? "ok" : "bad"}>
                   {formatUsd(o.pnlUsd)}
+                  {o.pnlPct != null ? <span className="muted"> ({formatTapePnlPct(o.pnlPct)})</span> : null}
                   {o.side === "hold" ? " · mark" : o.hit ? "" : " · miss"}
                 </td>
                 <td className="muted">{o.metricMode}</td>

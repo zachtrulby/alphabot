@@ -33,6 +33,9 @@ export async function GET() {
 
   await lazyBackfillAgentsFromProfiles(ws.id);
 
+  // Paper and live ledgers stay separate: sparks, tape peek and PnL use only the workspace's current mode.
+  const ledgerMode = progressionModeForBotMode(ws.botMode);
+
   const [agents, bots, runningCount, pendingHr] = await Promise.all([
     prisma.agent.findMany({
       where: { workspaceId: ws.id, archivedAt: null },
@@ -42,6 +45,7 @@ export async function GET() {
         strategyProfile: { select: { id: true, isActive: true } },
         metricSnapshots: { where: { scopeKey: "", window: "30d" } },
         tradeOutcomes: {
+          where: { metricMode: ledgerMode },
           orderBy: { resolvedAt: "desc" },
           take: FLOOR_PROGRESSION_OUTCOME_LIMIT,
           select: {
@@ -129,8 +133,8 @@ export async function GET() {
       const bot = botByAgent.get(a.id) ?? null;
       const dayStart = new Date();
       dayStart.setHours(0, 0, 0, 0);
-      const ledger = a.tradeOutcomes.filter((o) =>
-        isFloorLedgerRow(o.side, Number(o.pnlUsd)),
+      const ledger = a.tradeOutcomes.filter(
+        (o) => o.metricMode === ledgerMode && isFloorLedgerRow(o.side, Number(o.pnlUsd)),
       );
       // Closed / MTM ledger for spark + session PnL (exclude live-scan synthetic rows).
       const recent = ledger.slice(0, 40);
@@ -158,7 +162,7 @@ export async function GET() {
         .reduce((s, o) => s + Number(o.pnlUsd), 0);
       const totalPnlUsd = ledger.reduce((s, o) => s + Number(o.pnlUsd), 0);
       const closedTradeCount = a.tradeOutcomes.filter(
-        (o) => o.side === "sell" || (o.side === "buy" && Math.abs(Number(o.pnlUsd)) > 1e-9),
+        (o) => o.metricMode === ledgerMode && (o.side === "sell" || (o.side === "buy" && Math.abs(Number(o.pnlUsd)) > 1e-9)),
       ).length;
       const progression = buildAgentProgressionSummary({
         metricMode: progressionMode,
