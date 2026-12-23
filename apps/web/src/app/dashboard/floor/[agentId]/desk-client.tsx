@@ -13,7 +13,7 @@ import {
   workspaceLane,
 } from "@/lib/gamified-agents";
 import { AgentEditorSheet } from "../../gamified/agent-editor-sheet";
-import { DashboardNav } from "../../dashboard-nav";
+import { TradingHqFrame } from "../../trading-hq/trading-hq-frame";
 import { Coachmark } from "../../components/coachmark";
 import { COACH_KEYS } from "@/lib/coachmarks";
 import { DecisionStrip } from "../components/decision-strip";
@@ -237,23 +237,23 @@ export function DeskClient({ agentId }: { agentId: string }) {
 
   if (!agent && !msg) {
     return (
-      <main className="ag-shell">
+      <TradingHqFrame><main className="ag-shell">
         <p className="muted">Loading desk…</p>
-      </main>
+      </main></TradingHqFrame>
     );
   }
 
   if (!agent) {
     return (
-      <main className="ag-shell">
+      <TradingHqFrame><main className="ag-shell">
         <p className="bad">{msg ?? "Not found"}</p>
         <Link href="/dashboard/floor">← Floor</Link>
-      </main>
+      </main></TradingHqFrame>
     );
   }
 
   return (
-    <main className="ag-shell desk-shell">
+    <TradingHqFrame><main className="ag-shell desk-shell">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
         <div>
           <Link href="/dashboard/floor" className="muted" style={{ fontSize: "0.85rem" }}>
@@ -301,7 +301,6 @@ export function DeskClient({ agentId }: { agentId: string }) {
           </div>
         </div>
         <div className="row" style={{ gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
-          <DashboardNav includeHome={false} />
           <button
             className="btn"
             type="button"
@@ -423,6 +422,6 @@ export function DeskClient({ agentId }: { agentId: string }) {
           void refreshChart();
         }}
       />
-    </main>
+    </main></TradingHqFrame>
   );
 }

@@ -30,16 +30,16 @@ import {
   type LiveReadinessLite,
 } from "@/lib/path-to-first-live-trade";
 import { requestOpenLiveReadiness } from "@/lib/live-readiness-ui";
-import { DashboardNav } from "../dashboard-nav";
-import { Day1OnboardingWizard } from "../components/day1-onboarding-wizard";
-import { KillSwitchDryRun } from "../components/kill-switch-dry-run";
-import { PathProgressBar } from "../components/path-progress-bar";
-import { QuantAvatar } from "../components/quant-avatar";
+import { TradingHqFrame } from "../../trading-hq/trading-hq-frame";
+import { Day1OnboardingWizard } from "../../components/day1-onboarding-wizard";
+import { KillSwitchDryRun } from "../../components/kill-switch-dry-run";
+import { PathProgressBar } from "../../components/path-progress-bar";
+import { QuantAvatar } from "../../components/quant-avatar";
 import {
   AgentEditorSheet,
   type AgentEditorCreateSeed,
-} from "../gamified/agent-editor-sheet";
-import { ProgressionStrip } from "./components/progression-strip";
+} from "../../gamified/agent-editor-sheet";
+import { ProgressionStrip } from "../components/progression-strip";
 import type { AgentProgressionSummary } from "@/lib/progression";
 import { useMarketplaceSandbox } from "@/lib/use-marketplace-sandbox";
 import { formatScanAge, type FloorLiveScan, type FloorTapePeek } from "@/lib/floor-live-scan";
@@ -371,11 +371,10 @@ export function FloorClient() {
 
   if (disabled) {
     return (
-      <main className="ag-shell">
+      <TradingHqFrame><main className="ag-shell">
         <h1 style={{ marginTop: 0 }}>Trading Floor</h1>
         <p className="muted">{msg}</p>
-        <DashboardNav />
-      </main>
+      </main></TradingHqFrame>
     );
   }
 
@@ -384,7 +383,7 @@ export function FloorClient() {
   const showFloorChrome = day1?.fundamentalsDeployed === true && !showWizard;
 
   return (
-    <main className="ag-shell floor-shell floor-shell--v3">
+    <TradingHqFrame><main className="ag-shell floor-shell floor-shell--v3">
       <div className="row" style={{ justifyContent: "space-between", marginBottom: "0.65rem" }}>
         <div>
           <p className="ag-kicker">
@@ -404,7 +403,6 @@ export function FloorClient() {
             {runningCount}/{maxConcurrent} running
           </p>
         </div>
-        <DashboardNav includeHome={false} />
       </div>
 
       {showFloorChrome && day1 ? (
@@ -458,18 +456,6 @@ export function FloorClient() {
         <button className="btn" type="button" onClick={() => openHire(BASIC_STRATEGY_SEED)}>
           Hire quant
         </button>
-        <Link className="btn" href="/dashboard/floor/office">
-          Manager’s Office
-        </Link>
-        <Link className="btn btn-ghost" href="/dashboard/committee">
-          Boardroom →
-        </Link>
-        <Link className="btn btn-ghost" href="/dashboard/marketplace">
-          Marketplace →
-        </Link>
-        <Link className="btn btn-ghost" href="/dashboard/mind-map">
-          Execution Trace
-        </Link>
       </div>
 
       {msg ? <p className="muted">{msg}</p> : null}
@@ -633,7 +619,7 @@ export function FloorClient() {
         onComplete={onKillDryRunComplete}
         onSkip={onKillDryRunSkip}
       />
-    </main>
+    </main></TradingHqFrame>
   );
 }
 

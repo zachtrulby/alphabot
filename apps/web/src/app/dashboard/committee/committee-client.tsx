@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errText } from "@/lib/api-client";
-import { DashboardNav } from "../dashboard-nav";
+import { TradingHqFrame } from "../trading-hq/trading-hq-frame";
+import { BoardroomStage } from "../trading-hq/boardroom-stage";
 import { Coachmark } from "../components/coachmark";
 import { COACH_KEYS } from "@/lib/coachmarks";
 import { EscalationQueue, type QueueItem } from "./components/escalation-queue";
@@ -231,18 +232,20 @@ export function CommitteeClient() {
 
   if (disabled) {
     return (
-      <main className="ag-shell cm-shell">
+      <TradingHqFrame><main className="ag-shell cm-shell">
         <h1 style={{ marginTop: 0 }}>Boardroom</h1>
         <p className="muted">{msg}</p>
-        <DashboardNav />
-      </main>
+      </main></TradingHqFrame>
     );
   }
 
   const reports = data?.boardReports ?? [];
 
   return (
-    <main className="ag-shell cm-shell">
+    <TradingHqFrame><main className="ag-shell cm-shell">
+      <BoardroomStage />
+      <details className="thq-details">
+      <summary>Board queues, reports and roster actions</summary>
       <div className="row" style={{ justifyContent: "space-between", marginBottom: "0.65rem" }}>
         <div>
           <p className="ag-kicker">Event-Driven Risk Policy & Governance</p>
@@ -254,7 +257,6 @@ export function CommitteeClient() {
             Partner & Chief Risk Officer.
           </p>
         </div>
-        <DashboardNav includeHome={false} />
       </div>
 
       <div className="row" style={{ marginBottom: "1rem", gap: "0.5rem", flexWrap: "wrap" }}>
@@ -353,6 +355,7 @@ export function CommitteeClient() {
           onProposeTrading={(id, name, kind) => void proposeTrading(id, name, kind)}
         />
       </div>
-    </main>
+      </details>
+    </main></TradingHqFrame>
   );
 }

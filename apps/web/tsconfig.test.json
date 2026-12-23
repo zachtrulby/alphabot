@@ -26,6 +26,7 @@
     "src/lib/chart-bars.ts",
     "src/lib/trade-tape.ts",
     "src/lib/balance-history.ts",
+    "src/lib/hq-balance-view.ts",
     "src/lib/office-candidates-config.ts",
     "test/**/*"
   ]
