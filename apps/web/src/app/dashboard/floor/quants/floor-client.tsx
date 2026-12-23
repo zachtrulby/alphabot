@@ -410,13 +410,13 @@ export function FloorClient() {
       {showFloorChrome && day1 ? (
         <details className="thq-details floor-desk-details">
           <summary>
-            Path to first live trade · ${pathGatesDone}/${pathGates.length} gates · Today P&amp;L ${formatUsd(todayPnl)}
-            ${wsSnap?.lossLimitUsd != null ? ` · Loss limit −${formatUsd(wsSnap.lossLimitUsd)}` : ""}
+            Path to first live trade · {pathGatesDone}/{pathGates.length} gates · Today P&amp;L {formatUsd(todayPnl)}
+            {wsSnap?.lossLimitUsd != null ? ` · Loss limit −${formatUsd(wsSnap.lossLimitUsd)}` : ""}
           </summary>
           <div className="floor-cro-banner" role="status">
             <p style={{ margin: 0 }}>{floorCroBrief(day1).replace(` CRO posture: ${CRO_RISK_POSTURES[day1.croPosture].blurb}.`, "")}</p>
             <p className="muted" style={{ margin: "0.35rem 0 0" }}>
-              Day-1 CRO posture chosen at setup: ${CRO_RISK_POSTURES[day1.croPosture].label} (onboarding choice, not a workspace setting).
+              Day-1 CRO posture chosen at setup: {CRO_RISK_POSTURES[day1.croPosture].label} (onboarding choice, not a workspace setting).
               {" "}
               {wsSnap?.lossLimitUsd != null
                 ? `Workspace loss limit: −${formatUsd(wsSnap.lossLimitUsd)} on PnL since the budget started.`
@@ -433,7 +433,7 @@ export function FloorClient() {
               </span>
             </div>
             <div className="floor-meter">
-              <span className="muted">${cashMeter} T+1 cash</span>
+              <span className="muted">{"$" + cashMeter} T+1 cash</span>
               <div
                 className="floor-cash-meter"
                 role="meter"
