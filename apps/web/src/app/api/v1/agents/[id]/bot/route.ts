@@ -8,13 +8,14 @@ import { isGamifiedAgentsEnabled } from "@/lib/agents";
 import {
   MAX_CONCURRENT_QUANTS,
   countRunningBots,
+  pauseBotForAgent,
   startBotForAgent,
   stopBotForAgent,
 } from "@/lib/concurrent-bots";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-const postSchema = z.object({ action: z.enum(["start", "stop"]) });
+const postSchema = z.object({ action: z.enum(["start", "pause", "stop"]) });
 
 export async function GET(_req: Request, ctx: Ctx) {
   const session = await auth();
@@ -58,6 +59,21 @@ export async function POST(req: Request, ctx: Ctx) {
       agentId: id,
       userId: session.user.id,
       killSwitch: user?.killSwitch ?? false,
+    });
+    if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+    const runningCount = await countRunningBots(ws.id);
+    return NextResponse.json({
+      bot: result.bot,
+      runningCount,
+      maxConcurrent: MAX_CONCURRENT_QUANTS,
+    });
+  }
+
+  if (parsed.data.action === "pause") {
+    const result = await pauseBotForAgent({
+      workspaceId: ws.id,
+      agentId: id,
+      userId: session.user.id,
     });
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
     const runningCount = await countRunningBots(ws.id);

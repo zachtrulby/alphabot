@@ -17,7 +17,8 @@ export async function processSchedulerFanout(
   let ticks = 0;
   let reconciles = 0;
 
-  const running = await prisma.botInstance.findMany({ where: { status: "running" }, include: { workspace: true } });
+  // Tick running bots and paused (exit-only) bots; stopped bots remain completely inactive.
+  const running = await prisma.botInstance.findMany({ where: { status: { in: ["running", "paused"] } }, include: { workspace: true } });
   for (const bot of running) {
     const paper = bot.workspace.botMode === "paper";
     if (!paper && !clock.isOpen) continue;
