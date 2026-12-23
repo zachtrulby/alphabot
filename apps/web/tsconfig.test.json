@@ -24,6 +24,7 @@
     "src/lib/live-readiness-ui.ts",
     "src/lib/floor-live-scan.ts",
     "src/lib/office-candidates-config.ts",
+    "src/lib/committee-policy.ts",
     "test/**/*"
   ]
 }

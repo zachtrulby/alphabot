@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@alphabot/db";
 import {
   computeBotBook,
+  easternDayStart,
   isLiveMode,
   riskProfileSchema,
   usEquityMarketClock,
@@ -14,6 +15,7 @@ import type { BrokerPosition, CashBalances } from "@alphabot/venues";
 import type { ActiveBroker } from "./connections.js";
 
 export const OPEN_ORDER_STATUSES = ["submitting", "submitted", "partially_filled", "unknown"];
+export const BLOCKING_ORDER_STATUSES = [...OPEN_ORDER_STATUSES, "needs_attention"];
 export const NO_NEW_BUYS_MINUTES_BEFORE_CLOSE = 15;
 
 type Workspace = {
@@ -62,7 +64,7 @@ export async function loadLiveState(
       at: (o.closedAt ?? o.updatedAt).getTime(),
     }));
   const openBuys = orders
-    .filter((o) => o.side === "buy" && OPEN_ORDER_STATUSES.includes(o.status))
+    .filter((o) => o.side === "buy" && BLOCKING_ORDER_STATUSES.includes(o.status))
     .map((o) => ({
       symbol: o.symbol,
       remainingQuantity: Number(o.quantity) - Number(o.filledQuantity),
@@ -105,12 +107,65 @@ export function effectiveBudget(ws: Workspace, active: ActiveBroker | null): { b
   return { budget: raw, note: null };
 }
 
-export async function ordersToday(prisma: PrismaClient, workspaceId: string): Promise<number> {
-  const startOfDay = new Date();
-  startOfDay.setHours(0, 0, 0, 0);
-  return prisma.orderIntent.count({
-    where: { workspaceId, createdAt: { gte: startOfDay }, status: { notIn: ["rejected"] } },
+const UNFILLED_EXCLUDED_INTENT_STATUSES = new Set(["cancelled", "rejected", "expired"]);
+
+function modeBucket(mode: string): "paper" | "live_shadow" | "live" {
+  if (mode === "paper") return "paper";
+  if (mode === "live_shadow") return "live_shadow";
+  return "live";
+}
+
+function inferIntentModeBucket(intent: {
+  sizingJson: unknown;
+  policyJson: unknown;
+  brokerOrders: { filledQuantity: unknown }[];
+}): "paper" | "live_shadow" | "live" {
+  const sizingMode = (intent.sizingJson as { mode?: unknown } | null)?.mode;
+  if (typeof sizingMode === "string" && sizingMode.length > 0) {
+    return modeBucket(sizingMode);
+  }
+  const checks = (intent.policyJson as { checks?: { code?: string; detail?: string }[] } | null)?.checks;
+  const shadowCheck = Array.isArray(checks) ? checks.find((c) => c.code === "SHADOW_MODE") : undefined;
+  if (shadowCheck?.detail?.startsWith("mode=")) {
+    return modeBucket(shadowCheck.detail.slice("mode=".length));
+  }
+  return intent.brokerOrders.length > 0 ? "live" : "paper";
+}
+
+/**
+ * Daily order count for the US Eastern trading day in the current mode.
+ * Ignores cancelled/rejected/expired orders that never filled.
+ */
+export async function ordersToday(
+  prisma: PrismaClient,
+  workspaceId: string,
+  mode?: BotMode,
+  opts?: { excludeIntentId?: string; now?: Date },
+): Promise<number> {
+  const startOfDay = easternDayStart(opts?.now);
+  const rows = await prisma.orderIntent.findMany({
+    where: {
+      workspaceId,
+      createdAt: { gte: startOfDay },
+      ...(opts?.excludeIntentId ? { id: { not: opts.excludeIntentId } } : {}),
+    },
+    select: {
+      id: true,
+      status: true,
+      sizingJson: true,
+      policyJson: true,
+      brokerOrders: { select: { filledQuantity: true } },
+    },
   });
+  const targetBucket = mode ? modeBucket(mode) : null;
+  let count = 0;
+  for (const row of rows) {
+    const hasFill = row.brokerOrders.some((bo) => Number(bo.filledQuantity) > 0);
+    if (UNFILLED_EXCLUDED_INTENT_STATUSES.has(row.status) && !hasFill) continue;
+    if (targetBucket && inferIntentModeBucket(row) !== targetBucket) continue;
+    count++;
+  }
+  return count;
 }
 
 /** Realized paper sells + mark-to-market on open lots (workspace paper book). */
@@ -183,26 +238,35 @@ export async function buildPolicyContext(
 ): Promise<PolicyContext> {
   const mode = input.ws.botMode as BotMode;
   const clock = usEquityMarketClock();
-  const count = await ordersToday(prisma, input.ws.id);
+  const count = await ordersToday(prisma, input.ws.id, mode, {
+    excludeIntentId: input.excludeIntentId,
+  });
   const base: PolicyContext = {
     killSwitch: input.killSwitch,
     mode,
-    ordersToday: Math.max(0, count - (input.excludeIntentId ? 1 : 0)),
+    ordersToday: count,
     currentDrawdownPct: 0,
     openNotionalUsd: input.paperDeployedUsd ?? 0,
   };
   if (!isLiveMode(mode) && mode !== "live_shadow") {
     const budget = input.ws.tradingBudgetUsd == null ? null : Number(input.ws.tradingBudgetUsd);
     const marks = input.price != null ? { [input.symbol]: input.price } : {};
-    const paperPnl = input.agentId
-      ? await agentPaperPnlUsd(prisma, input.ws.id, input.agentId, marks)
-      : await paperBookPnlUsd(prisma, input.ws.id, marks);
+    const [paperPnl, paper] = await Promise.all([
+      input.agentId
+        ? agentPaperPnlUsd(prisma, input.ws.id, input.agentId, marks)
+        : paperBookPnlUsd(prisma, input.ws.id, marks),
+      prisma.paperPortfolio.findUnique({ where: { workspaceId: input.ws.id }, select: { positions: true } }),
+    ]);
+    const positions = ((paper?.positions as PaperPos[] | null) ?? []) as PaperPos[];
+    const heldPaper = positions.find((p) => p.symbol === input.symbol);
+    const heldNotionalUsd = heldPaper ? heldPaper.qty * (input.price ?? heldPaper.avgPx) : 0;
     const budgetForDd = budget != null && budget > 0 ? budget : Math.max(input.paperDeployedUsd ?? 0, 1);
     const currentDrawdownPct = Math.max(0, (-paperPnl / budgetForDd) * 100);
     const lossLimit = input.ws.lossLimitUsd == null ? null : Number(input.ws.lossLimitUsd);
     return {
       ...base,
       currentDrawdownPct,
+      heldNotionalUsd,
       ...(budget == null ? {} : { budget: { tradingBudgetUsd: budget, deployedCapitalUsd: input.paperDeployedUsd ?? 0 } }),
       ...(lossLimit == null ? {} : { lossLimit: { lossLimitUsd: lossLimit, pnlSinceBudgetStartUsd: paperPnl } }),
     };

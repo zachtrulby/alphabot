@@ -7,6 +7,7 @@ import { getWorkspaceForUser } from "@/lib/workspace";
 import {
   MAX_CONCURRENT_QUANTS,
   countRunningBots,
+  pauseBotForAgent,
   startBotForAgent,
   stopBotForAgent,
 } from "@/lib/concurrent-bots";
@@ -32,7 +33,7 @@ export async function GET() {
 }
 
 const postSchema = z.object({
-  action: z.enum(["start", "stop"]),
+  action: z.enum(["start", "pause", "stop"]),
   /** Optional: start/stop a single quant. Omit to fan out across armed agents. */
   agentId: z.string().optional(),
 });
@@ -64,6 +65,19 @@ export async function POST(req: Request) {
         maxConcurrent: MAX_CONCURRENT_QUANTS,
       });
     }
+    if (parsed.data.action === "pause") {
+      const result = await pauseBotForAgent({
+        workspaceId: ws.id,
+        agentId: parsed.data.agentId,
+        userId: session.user.id,
+      });
+      if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
+      return NextResponse.json({
+        bot: result.bot,
+        runningCount: await countRunningBots(ws.id),
+        maxConcurrent: MAX_CONCURRENT_QUANTS,
+      });
+    }
     const result = await stopBotForAgent({
       workspaceId: ws.id,
       agentId: parsed.data.agentId,
@@ -77,9 +91,28 @@ export async function POST(req: Request) {
     });
   }
 
-  if (parsed.data.action === "stop") {
+  if (parsed.data.action === "pause") {
     await prisma.botInstance.updateMany({
       where: { workspaceId: ws.id, status: "running" },
+      data: { status: "paused" },
+    });
+    await prisma.auditEvent.create({
+      data: {
+        userId: session.user.id,
+        action: "bot_pause",
+        metaJson: { mode: ws.botMode, scope: "workspace" },
+      },
+    });
+    return NextResponse.json({
+      bot: null,
+      runningCount: 0,
+      maxConcurrent: MAX_CONCURRENT_QUANTS,
+    });
+  }
+
+  if (parsed.data.action === "stop") {
+    await prisma.botInstance.updateMany({
+      where: { workspaceId: ws.id, status: { in: ["running", "paused"] } },
       data: { status: "stopped" },
     });
     await prisma.auditEvent.create({

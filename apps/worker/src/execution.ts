@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { PrismaClient } from "@alphabot/db";
 import {
   MIN_BROKER_ORDER_USD,
@@ -28,9 +29,9 @@ import {
   type QuoteSample,
 } from "@alphabot/venues";
 import { CardChain, json } from "./lib/cards.js";
-import { getActiveBroker, getMarketData, persistSessionToken } from "./lib/connections.js";
+import { getActiveBroker, getMarketData, persistSessionToken, type ActiveBroker } from "./lib/connections.js";
 import { emitHqEvent, hqSourceFromBotMode } from "./lib/hq-events.js";
-import { submitOrder } from "./lib/orders.js";
+import { applyBrokerOrder, submitOrder } from "./lib/orders.js";
 import { buildPolicyContext, loadLiveState, type LiveState } from "./lib/state.js";
 
 export const MAX_QUOTE_AGE_MS = Number(process.env.MAX_QUOTE_AGE_MS ?? 2000);
@@ -47,15 +48,40 @@ export async function getQuote(md: MarketDataPort, symbol: string): Promise<{ qu
   return { quote, samples: [] };
 }
 
+/**
+ * Deterministic broker clientOrderId for (orderIntentId, attempt), <= 32 chars for Webull/Alpaca/MockBroker.
+ * Ensures crash-and-retry can never generate a second BrokerOrder row or second clientOrderId for the same attempt.
+ */
+export function deterministicClientOrderId(orderIntentId: string, attempt: number): string {
+  const direct = `${orderIntentId}a${attempt}`;
+  if (direct.length <= 32) return direct;
+  return createHash("sha256").update(`${orderIntentId}:a${attempt}`).digest("hex").slice(0, 25);
+}
+
 export function deadlineMinutes(u: Urgency): number {
   return u === "high" ? 5 : 10;
 }
 
-export async function processExecution(prisma: PrismaClient, job: ExecutionJob) {
+export async function processExecution(
+  prisma: PrismaClient,
+  job: ExecutionJob,
+  opts?: { activeBroker?: ActiveBroker },
+) {
   const attempt = job.attempt ?? 1;
   const intent = await prisma.orderIntent.findUnique({ where: { id: job.orderIntentId } });
   if (!intent) return { skipped: "not_found" };
-  if (attempt === 1 && intent.status !== "pending") return { skipped: intent.status };
+  const existingAttemptOrder = await prisma.brokerOrder.findFirst({
+    where: { orderIntentId: intent.id, attempt },
+  });
+  if (existingAttemptOrder && existingAttemptOrder.status !== "submitting") {
+    return { skipped: "already_submitted", brokerOrderId: existingAttemptOrder.id, status: existingAttemptOrder.status };
+  }
+  const recoveringUnsent =
+    attempt === 1 &&
+    intent.status === "working" &&
+    existingAttemptOrder?.status === "submitting" &&
+    existingAttemptOrder.submittedAt == null;
+  if (attempt === 1 && intent.status !== "pending" && !recoveringUnsent) return { skipped: intent.status };
   if (attempt > 1 && intent.status !== "working") return { skipped: intent.status };
 
   const ws = await prisma.workspace.findUnique({ where: { id: intent.workspaceId } });
@@ -150,6 +176,19 @@ export async function processExecution(prisma: PrismaClient, job: ExecutionJob) 
   // notionalUsd is overwritten with the sized amount; re-price attempts size against the original request.
   const requestedNotionalUsd = prevSizing.requestedNotionalUsd ?? Number(intent.notionalUsd);
 
+  // Re-check bot state for queued bot-driven jobs: stopped blocks all orders; paused blocks buys while allowing exits.
+  const boundBot = priorRun?.botInstanceId
+    ? await prisma.botInstance.findUnique({ where: { id: priorRun.botInstanceId } })
+    : intent.botRunId && agentRef?.agentId
+      ? await prisma.botInstance.findFirst({ where: { workspaceId: ws.id, agentId: agentRef.agentId } })
+      : null;
+  if (boundBot?.status === "stopped") {
+    return reject("BOT_STOPPED", "Bot is stopped", "Queued order skipped because the quant is stopped.");
+  }
+  if (boundBot?.status === "paused" && side === "buy") {
+    return reject("BOT_PAUSED", "Bot is paused", "Queued buy skipped because the quant is paused (exits remain active).");
+  }
+
   if (mode === "paper") {
     return executePaper(prisma, {
       intent,
@@ -162,7 +201,7 @@ export async function processExecution(prisma: PrismaClient, job: ExecutionJob) 
   }
 
   // ---- live / shadow ----
-  const active = isLiveMode(mode) || mode === "live_shadow" ? await getActiveBroker(prisma, ws.id) : null;
+  const active = isLiveMode(mode) || mode === "live_shadow" ? (opts?.activeBroker ?? (await getActiveBroker(prisma, ws.id))) : null;
   // Fail closed: live_limited / live_full must target a live brokerage API, never paper/sandbox.
   if (isLiveMode(mode) && active && active.environment !== "live") {
     return reject(
@@ -173,6 +212,31 @@ export async function processExecution(prisma: PrismaClient, job: ExecutionJob) 
   }
   if (isLiveMode(mode) && !active) {
     return reject("BROKER_NOT_CONFIGURED", "No broker", "No validated live broker connection.");
+  }
+
+  // Crash recovery: if a BrokerOrder row for (orderIntentId, attempt) already exists, check broker truth
+  // before re-running sizing/policy so an already-accepted order is recovered instead of rejected or re-sent.
+  if (existingAttemptOrder && active) {
+    const existingAtBroker = await active.broker.getOrder(existingAttemptOrder.id).catch(() => null);
+    if (existingAtBroker) {
+      await prisma.orderIntent.updateMany({
+        where: { id: intent.id, status: "pending" },
+        data: { status: "working" },
+      });
+      await applyBrokerOrder(prisma, existingAttemptOrder, existingAtBroker, chain);
+      return { recovered: existingAttemptOrder.id, status: existingAtBroker.status, attempt };
+    }
+    if (existingAttemptOrder.submittedAt != null) {
+      await prisma.brokerOrder.updateMany({
+        where: { id: existingAttemptOrder.id, status: "submitting" },
+        data: { status: "unknown" },
+      });
+      await prisma.orderIntent.updateMany({
+        where: { id: intent.id, status: "pending" },
+        data: { status: "working" },
+      });
+      return { skipped: "already_claimed", brokerOrderId: existingAttemptOrder.id, attempt };
+    }
   }
   let live: LiveState | null = null;
   if (active) {
@@ -321,29 +385,90 @@ export async function processExecution(prisma: PrismaClient, job: ExecutionJob) 
     { orderIntentId: intent.id },
   );
 
-  const row = await prisma.brokerOrder.create({
-    data: {
+  // Block duplicates if another order for this symbol needs manual attention.
+  const attentionForSymbol = await prisma.brokerOrder.findFirst({
+    where: {
       workspaceId: ws.id,
-      orderIntentId: intent.id,
-      venueConnectionId: active.connectionId,
-      attempt,
-      status: "submitting",
-      orderType: request.orderType,
-      side,
       symbol: intent.symbol,
-      urgency,
-      quantity: request.sizing.kind === "quantity" ? Number(request.sizing.quantity) : Number(request.sizing.amountUsd) / quoteMid(quote),
-      limitPrice: request.orderType === "limit" ? price.price : null,
-      quoteJson: json({ source: quote.source, bid: quote.bid, ask: quote.ask, mid: quoteMid(quote), lagMs: quoteAgeMs(quote) }),
-      deadlineAt: new Date(Date.now() + horizon * 60_000),
+      status: "needs_attention",
+      orderIntentId: { not: intent.id },
     },
   });
-  await prisma.orderIntent.update({
-    where: { id: intent.id },
-    data: { status: "working", urgency, sizingJson: json(sizing), notionalUsd: notional },
+  if (attentionForSymbol) {
+    return reject(
+      "SYMBOL_NEEDS_ATTENTION",
+      "Symbol blocked pending order review",
+      `Broker order ${attentionForSymbol.id} for ${intent.symbol} needs attention; blocking new orders to prevent duplicates.`,
+      { brokerOrderId: attentionForSymbol.id },
+    );
+  }
+
+  // Crash-safe & idempotent order creation: atomic BrokerOrder + OrderIntent transition with deterministic clientOrderId.
+  const clientOrderId = deterministicClientOrderId(intent.id, attempt);
+  const row = await prisma.$transaction(async (tx) => {
+    const existing = await tx.brokerOrder.findFirst({
+      where: { OR: [{ id: clientOrderId }, { orderIntentId: intent.id, attempt }] },
+    });
+    if (existing) {
+      await tx.orderIntent.updateMany({
+        where: { id: intent.id, status: "pending" },
+        data: { status: "working", urgency, sizingJson: json(sizing), notionalUsd: notional },
+      });
+      return existing;
+    }
+    const created = await tx.brokerOrder.create({
+      data: {
+        id: clientOrderId,
+        workspaceId: ws.id,
+        orderIntentId: intent.id,
+        venueConnectionId: active.connectionId,
+        attempt,
+        status: "submitting",
+        orderType: request.orderType,
+        side,
+        symbol: intent.symbol,
+        urgency,
+        quantity: request.sizing.kind === "quantity" ? Number(request.sizing.quantity) : Number(request.sizing.amountUsd) / quoteMid(quote),
+        limitPrice: request.orderType === "limit" ? price.price : null,
+        quoteJson: json({ source: quote.source, bid: quote.bid, ask: quote.ask, mid: quoteMid(quote), lagMs: quoteAgeMs(quote) }),
+        deadlineAt: new Date(Date.now() + horizon * 60_000),
+      },
+    });
+    await tx.orderIntent.update({
+      where: { id: intent.id },
+      data: { status: "working", urgency, sizingJson: json(sizing), notionalUsd: notional },
+    });
+    return created;
   });
+
+  if (row.status !== "submitting") {
+    return { skipped: "already_submitted", brokerOrderId: row.id, status: row.status };
+  }
+
+  // Before calling placeOrder, check if the broker already has this clientOrderId (e.g. crash right after broker accepted).
+  const alreadyAtBroker = await active.broker.getOrder(row.id).catch(() => null);
+  if (alreadyAtBroker) {
+    await applyBrokerOrder(prisma, row, alreadyAtBroker, chain);
+    return { recovered: row.id, status: alreadyAtBroker.status, attempt };
+  }
+
+  // Atomic CAS claim: only one worker may ever call placeOrder for this BrokerOrder row.
+  const claimedAt = new Date();
+  const claimed = await prisma.brokerOrder.updateMany({
+    where: { id: row.id, status: "submitting", submittedAt: null },
+    data: { submittedAt: claimedAt },
+  });
+  if (claimed.count === 0) {
+    // Another run already claimed submission (or crashed mid-placeOrder); mark unknown so reconcile resolves it without resending.
+    await prisma.brokerOrder.updateMany({
+      where: { id: row.id, status: "submitting" },
+      data: { status: "unknown" },
+    });
+    return { skipped: "already_claimed", brokerOrderId: row.id, attempt };
+  }
+
   await chain.finish("working");
-  await submitOrder(prisma, active.broker, row, { ...request, clientOrderId: row.id }, chain);
+  await submitOrder(prisma, active.broker, { ...row, submittedAt: claimedAt }, { ...request, clientOrderId: row.id }, chain);
   return { submitted: row.id, attempt };
 }
 
@@ -503,11 +628,16 @@ async function executePaper(
     if (nq <= 1e-9) positions.splice(idx, 1);
     else positions[idx] = { ...p, qty: nq };
   }
-  await prisma.paperPortfolio.update({ where: { id: paper.id }, data: { cashUsd: cash, positions: json(positions) } });
-  await prisma.orderIntent.update({
-    where: { id: intent.id },
-    data: { status: "executed", executedAt: new Date(), policyJson: json(decision), notionalUsd: notional },
+  const committed = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.orderIntent.updateMany({
+      where: { id: intent.id, status: "pending" },
+      data: { status: "executed", executedAt: new Date(), policyJson: json(decision), notionalUsd: notional },
+    });
+    if (claimed.count === 0) return false;
+    await tx.paperPortfolio.update({ where: { id: paper.id }, data: { cashUsd: cash, positions: json(positions) } });
+    return true;
   });
+  if (!committed) return { skipped: "already_executed" };
   await chain.add(
     "PnLUpdate",
     `Paper fill · ${side} ${sizing.mode === "whole" ? qty.toFixed(0) : qty.toFixed(4)} ${intent.symbol} @ $${px.toFixed(2)}`,

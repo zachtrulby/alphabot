@@ -4,25 +4,30 @@ import { nextUrgency, type Urgency } from "@alphabot/quant";
 import { BrokerError, quoteMid, type BrokerPort } from "@alphabot/venues";
 import type { Queue } from "bullmq";
 import { CardChain, json } from "./lib/cards.js";
-import { getActiveBroker, getMarketData, persistSessionToken } from "./lib/connections.js";
-import { applyBrokerOrder, requestFromRow } from "./lib/orders.js";
+import { getActiveBroker, getMarketData, persistSessionToken, type ActiveBroker } from "./lib/connections.js";
+import { emitHqEvent } from "./lib/hq-events.js";
+import { applyBrokerOrder } from "./lib/orders.js";
 import { loadLiveState, OPEN_ORDER_STATUSES } from "./lib/state.js";
 import { MAX_ATTEMPTS, getQuote, type ExecutionJob, type SignalMeta } from "./execution.js";
 
-const UNCONFIRMED_RESEND_AFTER_MS = 60_000;
-const UNCONFIRMED_GIVE_UP_AFTER_MS = 5 * 60_000;
+export const UNCONFIRMED_ATTENTION_AFTER_MS = Number(process.env.UNCONFIRMED_ATTENTION_AFTER_MS ?? 60_000);
 const CANCEL_MINUTES_BEFORE_CLOSE = 2;
 
 type Row = Awaited<ReturnType<PrismaClient["brokerOrder"]["findUniqueOrThrow"]>>;
 
-export async function processReconcile(prisma: PrismaClient, executionQueue: Queue, workspaceId: string) {
+export async function processReconcile(
+  prisma: PrismaClient,
+  executionQueue: Queue,
+  workspaceId: string,
+  opts?: { activeBroker?: ActiveBroker },
+) {
   const ws = await prisma.workspace.findUnique({ where: { id: workspaceId } });
   if (!ws) return { skipped: "no_workspace" };
-  const active = await getActiveBroker(prisma, ws.id);
+  const active = opts?.activeBroker ?? (await getActiveBroker(prisma, ws.id));
   if (!active) return { skipped: "no_broker" };
   const user = await prisma.user.findUnique({ where: { id: ws.userId } });
   const clock = usEquityMarketClock();
-  const summary = { synced: 0, cancelled: 0, repriced: 0, resent: 0, lossLimitTripped: false };
+  const summary = { synced: 0, cancelled: 0, repriced: 0, needsAttention: 0, lossLimitTripped: false };
 
   const rows = await prisma.brokerOrder.findMany({
     where: { workspaceId: ws.id, venueConnectionId: active.connectionId, status: { in: OPEN_ORDER_STATUSES } },
@@ -41,7 +46,7 @@ export async function processReconcile(prisma: PrismaClient, executionQueue: Que
     }
 
     if (!bo) {
-      await handleMissing(prisma, active.broker, row, chain, summary);
+      await handleMissing(prisma, active.broker, ws.userId, row, chain, summary);
       continue;
     }
     row = (await applyBrokerOrder(prisma, row, bo, chain)).row;
@@ -60,6 +65,25 @@ export async function processReconcile(prisma: PrismaClient, executionQueue: Que
       await cancelForReason(prisma, active.broker, row, reason, chain);
       summary.cancelled++;
     }
+  }
+
+  // Silently re-check orders marked needs_attention: if the broker later reports them, apply truth (never resend).
+  const attentionRows = await prisma.brokerOrder.findMany({
+    where: { workspaceId: ws.id, venueConnectionId: active.connectionId, status: "needs_attention" },
+    orderBy: { createdAt: "asc" },
+  });
+  for (const row of attentionRows) {
+    let bo = null;
+    try {
+      bo = await active.broker.getOrder(row.id);
+    } catch {
+      continue;
+    }
+    if (!bo) continue;
+    const intent = await prisma.orderIntent.findUnique({ where: { id: row.orderIntentId } });
+    const chain = intent?.botRunId ? await CardChain.resume(prisma, intent.botRunId) : null;
+    await applyBrokerOrder(prisma, row, bo, chain);
+    summary.synced++;
   }
 
   // Continue intents whose previous attempt was cancelled for a re-price.
@@ -146,45 +170,83 @@ async function cancelForReason(prisma: PrismaClient, broker: BrokerPort, row: Ro
   }
 }
 
+/**
+ * When broker.getOrder returns null for an open order, NEVER auto re-send placeOrder.
+ * Wait through the grace window, re-check once more, and if still missing mark as
+ * needs_attention so it is surfaced and blocks duplicate orders for this symbol.
+ */
 async function handleMissing(
   prisma: PrismaClient,
   broker: BrokerPort,
+  userId: string,
   row: Row,
   chain: CardChain | null,
-  summary: { resent: number },
+  summary: { synced: number; needsAttention: number },
 ) {
   const age = Date.now() - (row.submittedAt ?? row.createdAt).getTime();
-  if (age < UNCONFIRMED_RESEND_AFTER_MS) return;
-  if (!row.resubmittedAt) {
-    // Safe: the same clientOrderId means the broker refuses a duplicate if the first one did land.
-    await prisma.brokerOrder.update({ where: { id: row.id }, data: { resubmittedAt: new Date() } });
-    try {
-      const bo = await broker.placeOrder(requestFromRow(row));
-      await applyBrokerOrder(prisma, row, bo, chain);
-      summary.resent++;
-    } catch (e) {
-      if (e instanceof BrokerError && e.code === "DUPLICATE_ORDER") return;
-      if (e instanceof BrokerError && !e.ambiguous) {
-        await applyBrokerOrder(prisma, row, { ...rowAsOrder(row), status: "rejected", rejectReason: `${e.code}: ${e.message}` }, chain);
-      }
+  if (age < UNCONFIRMED_ATTENTION_AFTER_MS) return;
+
+  // Confirm with one more lookup before escalating — never re-send placeOrder.
+  try {
+    const retry = await broker.getOrder(row.id);
+    if (retry) {
+      await applyBrokerOrder(prisma, row, retry, chain);
+      summary.synced++;
+      return;
     }
+  } catch (e) {
+    if (e instanceof BrokerError && !e.ambiguous && e.code !== "UNAVAILABLE" && e.code !== "RATE_LIMITED") throw e;
     return;
   }
-  if (Date.now() - row.resubmittedAt.getTime() > UNCONFIRMED_GIVE_UP_AFTER_MS) {
-    await applyBrokerOrder(prisma, row, { ...rowAsOrder(row), status: "rejected", rejectReason: "NOT_RECEIVED: broker has no record of this order" }, chain);
-  }
-}
 
-function rowAsOrder(row: Row) {
-  return {
-    clientOrderId: row.id,
-    symbol: row.symbol,
-    side: row.side as "buy" | "sell",
-    status: row.status as "unknown",
-    quantity: String(Number(row.quantity)),
-    filledQuantity: String(Number(row.filledQuantity)),
-    updatedAt: new Date().toISOString(),
-  };
+  const reason = "ORDER_NOT_FOUND: broker lookup returned not found after submission; manual review required (never auto-resent)";
+  await prisma.brokerOrder.update({
+    where: { id: row.id },
+    data: { status: "needs_attention", rejectReason: reason },
+  });
+  await prisma.orderIntent.update({
+    where: { id: row.orderIntentId },
+    data: { status: "needs_attention", policyReason: "ORDER_NOT_FOUND" },
+  });
+  await prisma.auditEvent.create({
+    data: {
+      userId,
+      action: "order_needs_attention",
+      metaJson: json({
+        brokerOrderId: row.id,
+        orderIntentId: row.orderIntentId,
+        symbol: row.symbol,
+        side: row.side,
+        reason: "ORDER_NOT_FOUND",
+      }),
+    },
+  });
+  await chain?.add(
+    "ErrorOrReject",
+    `Order needs attention · ${row.side} ${row.symbol}`,
+    "Broker lookup returned not found after submission. The order was NOT re-sent to avoid duplicates, and new orders for this symbol are blocked until reviewed.",
+    json({ clientOrderId: row.id, symbol: row.symbol, side: row.side, reason: "ORDER_NOT_FOUND" }),
+    { orderIntentId: row.orderIntentId },
+  );
+  emitHqEvent(prisma, {
+    workspaceId: row.workspaceId,
+    kind: "broker_telemetry",
+    stage: "reconcile_fill",
+    queueStatus: "rejected",
+    unitId: null,
+    unitLabel: row.symbol,
+    botRunId: chain?.runId ?? null,
+    orderIntentId: row.orderIntentId,
+    brokerOrderId: row.id,
+    correlationId: chain?.runId ?? row.orderIntentId,
+    source: "live",
+    payload: {
+      operation: "reconcile",
+      status: "needs_attention",
+      detail: `Order ${row.id} (${row.side} ${row.symbol}) not found at broker — blocked duplicates, manual review required`,
+    },
+  });
+  summary.needsAttention++;
 }
 
 async function tripLossLimit(

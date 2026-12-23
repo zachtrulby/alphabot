@@ -1,3 +1,4 @@
+import { easternDayStart } from "../src/market-clock.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { evaluateOrderIntent, type OrderIntentInput, type PolicyContext } from "../src/policy.js";
@@ -141,4 +142,30 @@ test("decision lists every applicable check", () => {
     assert.ok(codes.includes(c), `missing ${c}`);
   }
   assert.ok(d.checks.every((c) => c.ok));
+});
+
+test("risk-reducing held-share sell passes when daily cap, loss limit, and drawdown are breached; buy is refused", () => {
+  const breached: PolicyContext = {
+    ...live,
+    ordersToday: profile.maxDailyOrders,
+    currentDrawdownPct: profile.maxDrawdownPct + 5,
+    lossLimit: { lossLimitUsd: 10, pnlSinceBudgetStartUsd: -15 },
+    heldNotionalUsd: 50,
+  };
+  assert.equal(code(breached, buy(20)), "DAILY_ORDER_CAP");
+  assert.equal(code({ ...breached, ordersToday: 0 }, buy(20)), "MAX_DRAWDOWN");
+  assert.equal(code({ ...breached, ordersToday: 0, currentDrawdownPct: 0 }, buy(20)), "LOSS_LIMIT");
+  // Risk-reducing sell of held shares passes all three limits.
+  assert.equal(code(breached, { symbol: "F", side: "sell", notionalUsd: 50 }), "OK");
+  // Sell exceeding held quantity is still blocked (no shorting).
+  assert.equal(code(breached, { symbol: "F", side: "sell", notionalUsd: 51 }), "NO_SHORTING");
+  // Kill switch still blocks both buys and sells.
+  assert.equal(code({ ...breached, killSwitch: true }, { symbol: "F", side: "sell", notionalUsd: 50 }), "KILL_SWITCH");
+});
+
+test("easternDayStart computes midnight America/New_York across EST and EDT", () => {
+  // Winter EST (UTC-5): 2026-12-23 21:00 ET = 2026-12-24T02:00:00Z -> still Dec 23 ET (05:00Z)
+  assert.equal(easternDayStart(new Date("2026-12-24T02:00:00Z")).toISOString(), "2026-12-23T05:00:00.000Z");
+  // Summer EDT (UTC-4): 2026-07-15 21:30 ET = 2026-07-16T01:30:00Z -> still Jul 15 ET (04:00Z)
+  assert.equal(easternDayStart(new Date("2026-07-16T01:30:00Z")).toISOString(), "2026-07-15T04:00:00.000Z");
 });

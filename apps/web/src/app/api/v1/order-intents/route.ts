@@ -1,6 +1,6 @@
 import { auth } from "@/auth";
 import { z } from "zod";
-import { evaluateOrderIntent, strategyProfileSchema, type BotMode } from "@alphabot/core-domain";
+import { easternDayStart, evaluateOrderIntent, strategyProfileSchema, type BotMode } from "@alphabot/core-domain";
 import { prisma } from "@/lib/prisma";
 import { getWorkspaceForUser } from "@/lib/workspace";
 import { executionQueue } from "@/lib/queues";
@@ -40,15 +40,37 @@ export async function POST(req: Request) {
     return v1DeprecatedJson({ error: "No active strategy profile" }, { status: 400 });
   }
   const profile = strategyProfileSchema.parse(active.configJson);
-  const startOfDay = new Date();
-  startOfDay.setHours(0, 0, 0, 0);
-  const ordersToday = await prisma.orderIntent.count({
+  const startOfDay = easternDayStart();
+  const modeBucket = (m: string) => (m === "paper" ? "paper" : m === "live_shadow" ? "live_shadow" : "live");
+  const targetBucket = modeBucket(ws.botMode);
+  const todayRows = await prisma.orderIntent.findMany({
     where: {
       workspaceId: ws.id,
       createdAt: { gte: startOfDay },
-      status: { in: ["executed", "pending", "working", "partially_filled"] },
+    },
+    select: {
+      status: true,
+      sizingJson: true,
+      policyJson: true,
+      brokerOrders: { select: { filledQuantity: true } },
     },
   });
+  const ordersToday = todayRows.filter((row) => {
+    const hasFill = row.brokerOrders.some((bo) => Number(bo.filledQuantity) > 0);
+    if ((row.status === "cancelled" || row.status === "rejected" || row.status === "expired") && !hasFill) return false;
+    const sizingMode = (row.sizingJson as { mode?: unknown } | null)?.mode;
+    const checks = (row.policyJson as { checks?: { code?: string; detail?: string }[] } | null)?.checks;
+    const shadow = Array.isArray(checks) ? checks.find((c) => c.code === "SHADOW_MODE") : undefined;
+    const rowBucket =
+      typeof sizingMode === "string" && sizingMode.length > 0
+        ? modeBucket(sizingMode)
+        : shadow?.detail?.startsWith("mode=")
+          ? modeBucket(shadow.detail.slice("mode=".length))
+          : row.brokerOrders.length > 0
+            ? "live"
+            : "paper";
+    return rowBucket === targetBucket;
+  }).length;
 
   const brokerConfigured =
     (await prisma.venueConnection.count({ where: { workspaceId: ws.id, venueKind: "broker", status: "validated" } })) > 0;
@@ -80,6 +102,7 @@ export async function POST(req: Request) {
       side: parsed.data.side,
       notionalUsd: parsed.data.notionalUsd,
       status: "pending",
+      sizingJson: { mode: ws.botMode },
     },
   });
   await executionQueue.add("execute", { orderIntentId: intent.id }, { jobId: `${intent.id}-a1` });
