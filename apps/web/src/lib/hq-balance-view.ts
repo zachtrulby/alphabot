@@ -264,6 +264,8 @@ export type ChartGeometry = {
 };
 
 export const DEFAULT_CHART: ChartGeometry = { width: 720, height: 260, padLeft: 64, padRight: 64, padTop: 18, padBottom: 28 };
+/** Narrow screens: smaller coordinate space so text stays readable when the SVG is scaled down. */
+export const PHONE_CHART: ChartGeometry = { width: 340, height: 250, padLeft: 58, padRight: 52, padTop: 20, padBottom: 30 };
 
 export type ChartModel = {
   /** SVG path segments; gaps where total balance is unknown break the line. */
@@ -386,7 +388,7 @@ export function statusMessage(h: HqHistory): string | null {
     case "ok":
       return null;
     case "empty":
-      return `No ${m} balance history recorded yet. Balance snapshots are saved while quants run; nothing is shown in their place.`;
+      return `No ${m} balance history recorded yet. Balance snapshots are saved about every 5 minutes, whether or not quants are running; nothing is shown in their place.`;
     case "stale":
       return `Stale: the latest ${m} balance snapshot${h.asOf ? ` is from ${formatEt(Date.parse(h.asOf))}` : " is old"}. Figures are frozen at the last update.`;
     case "unavailable":

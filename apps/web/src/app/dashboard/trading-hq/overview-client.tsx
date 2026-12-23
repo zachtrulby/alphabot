@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api-client";
 import {
+  PHONE_CHART,
   HQ_RANGES,
   buildChart,
   buildTicker,
@@ -70,6 +71,14 @@ export function TradingHqOverview() {
   const [updatesPaused, setUpdatesPaused] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const [tickerAll, setTickerAll] = useState(false);
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 600px)");
+    const on = () => setPhone(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
   const [selectedTrade, setSelectedTrade] = useState<string | null>(null);
   const [floor, setFloor] = useState<FloorLite | null>(null);
   const [committee, setCommittee] = useState<CommitteeLite | null>(null);
@@ -116,7 +125,8 @@ export function TradingHqOverview() {
   const h = history && history.mode === viewMode ? history : null;
   const hd = h ? headline(h) : { balance: null, changeUsd: null, changePct: null, baseline: null };
   const ticker = useMemo(() => (h ? buildTicker(h) : []), [h]);
-  const chart = useMemo(() => (h ? buildChart(h) : null), [h]);
+  const chart = useMemo(() => (h ? buildChart(h, phone ? PHONE_CHART : undefined) : null), [h, phone]);
+  const cw = phone ? PHONE_CHART : { width: 720, height: 260, padLeft: 64, padRight: 64 };
   const msg = h ? statusMessage(h) : null;
   const rangeLong = HQ_RANGES.find((r) => r.id === range)?.long ?? range;
   const modeWord = viewMode === "live" ? "live" : "paper";
@@ -188,17 +198,17 @@ export function TradingHqOverview() {
               {loading && !h ? (
                 <p className="muted thq-chart-empty">Loading {modeWord} balance history…</p>
               ) : chart && chart.hasLine ? (
-                <svg viewBox="0 0 720 260" role="img" aria-label={`${modeWord} total balance with ${h?.trades.length ?? 0} trades marked`}>
+                <svg viewBox={`0 0 ${cw.width} ${cw.height}`} role="img" aria-label={`${modeWord} total balance with ${h?.trades.length ?? 0} trades marked`}>
                   {chart.yTicks.map((t, i) => (
                     <g key={i}>
-                      <line x1={64} x2={656} y1={t.y} y2={t.y} className="thq-grid" />
-                      <text x={58} y={t.y + 4} textAnchor="end" className="thq-axis">{formatUsd(t.value)}</text>
+                      <line x1={cw.padLeft} x2={cw.width - cw.padRight} y1={t.y} y2={t.y} className="thq-grid" />
+                      <text x={cw.padLeft - 6} y={t.y + 4} textAnchor="end" className="thq-axis">{formatUsd(t.value)}</text>
                     </g>
                   ))}
                   {chart.startLine ? (
                     <g>
-                      <line x1={64} x2={656} y1={chart.startLine.y} y2={chart.startLine.y} className="thq-start" />
-                      <text x={656} y={chart.startLine.y - 5} textAnchor="end" className="thq-axis">Start {formatUsd(chart.startLine.value)}</text>
+                      <line x1={cw.padLeft} x2={cw.width - cw.padRight} y1={chart.startLine.y} y2={chart.startLine.y} className="thq-start" />
+                      <text x={cw.width - cw.padRight} y={chart.startLine.y - 5} textAnchor="end" className="thq-axis">Start {formatUsd(chart.startLine.value)}</text>
                     </g>
                   ) : null}
                   {chart.segments.map((d, i) => (
@@ -217,10 +227,10 @@ export function TradingHqOverview() {
                     ),
                   )}
                   {chart.lastPoint ? (
-                    <text x={660} y={chart.lastPoint.y + 4} className="thq-axis thq-last">{formatUsd(chart.lastPoint.value)}</text>
+                    <text x={cw.width - cw.padRight + 4} y={chart.lastPoint.y + 4} className="thq-axis thq-last">{formatUsd(chart.lastPoint.value)}</text>
                   ) : null}
-                  {chart.xTicks.map((t, i) => (
-                    <text key={i} x={t.x} y={252} textAnchor={i === 0 ? "start" : i === 4 ? "end" : "middle"} className="thq-axis">
+                  {(phone ? chart.xTicks.filter((_, i) => i % 2 === 0) : chart.xTicks).map((t, i, arr) => (
+                    <text key={i} x={t.x} y={cw.height - 8} textAnchor={i === 0 ? "start" : i === arr.length - 1 ? "end" : "middle"} className="thq-axis">
                       {formatAxisEt(t.ms, range)}
                     </text>
                   ))}

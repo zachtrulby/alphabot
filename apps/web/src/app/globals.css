@@ -3709,3 +3709,10 @@ button {
   .thq-right { order: 1; width: 100%; justify-content: flex-end; }
 }
 
+
+/* ROC-33 follow-up: calmer Quants Floor */
+.floor-desk-details { margin: 0 0 1rem; }
+.floor-desk-details > summary { cursor: pointer; color: var(--muted, #9aa3b2); font-size: 0.9rem; padding: 0.35rem 0; }
+.floor-desk-details[open] > summary { margin-bottom: 0.6rem; }
+.floor-desk-details .floor-cro-banner, .floor-desk-details .path-bar { margin-bottom: 0.75rem; }
+.thq-board-open { font-weight: 600; }

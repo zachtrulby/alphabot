@@ -37,7 +37,13 @@ export function BoardroomStage() {
   const pendingHr = data?.hrProposals.filter((p) => p.status === "pending") ?? [];
   const openTrading = data?.tradingDecisions.filter((d) => d.status === "open") ?? [];
   const reports = data?.boardReports ?? [];
-  const inSession = pendingHr.length + openTrading.length > 0;
+  // Open decisions record what is waiting, not that the board is meeting. No stored data marks a board
+  // session as running, so the stage never animates as "in session"; it states the open counts instead.
+  const openCount = pendingHr.length + openTrading.length;
+  const openText = [
+    openTrading.length ? `${openTrading.length} board decision${openTrading.length === 1 ? "" : "s"} open` : "",
+    pendingHr.length ? `${pendingHr.length} decision${pendingHr.length === 1 ? "" : "s"} waiting in the President's Room` : "",
+  ].filter(Boolean).join(" · ");
   const latest =
     [...pendingHr.map((p) => ({ at: p.createdAt, text: `HR ${p.action}${p.agentDisplayName ? ` · ${p.agentDisplayName}` : ""} awaits the President's decision` })),
      ...openTrading.map((d) => ({ at: d.createdAt, text: `Board decision open: ${d.summary}` }))]
@@ -51,7 +57,7 @@ export function BoardroomStage() {
       </p>
       {error ? <p className="thq-banner bad" role="status">{error}</p> : null}
       {!data && !error ? <p className="muted">Loading board records…</p> : null}
-      {data && !inSession ? (
+      {data && openCount === 0 ? (
         <div className="thq-stage is-empty">
           <p style={{ margin: 0, fontWeight: 600 }}>The board is not in session.</p>
           <p className="muted" style={{ margin: "0.35rem 0 0" }}>
@@ -61,23 +67,23 @@ export function BoardroomStage() {
           </p>
         </div>
       ) : null}
-      {data && inSession ? (
+      {data && openCount > 0 ? (
         <>
-          <div className="thq-stage" role="img" aria-label="Boardroom seats: Manager's Office, Board, Board President">
+          <div className="thq-stage is-still" role="img" aria-label="Boardroom seats: Manager's Office, Board, Board President">
             <div className={`thq-seat${reports.length ? " is-active" : ""}`}>
               <span className="thq-seat-dot">M</span>
               <span>Manager's Office</span>
             </div>
-            <div className={`thq-seat is-speaking${openTrading.length ? " is-active" : ""}`}>
+            <div className={`thq-seat${openTrading.length ? " is-active" : ""}`}>
               <span className="thq-seat-dot">B</span>
               <span>Board</span>
-              <span className="thq-speaking" aria-hidden>● In session</span>
             </div>
             <div className={`thq-seat${pendingHr.length ? " is-active" : ""}`}>
               <span className="thq-seat-dot">P</span>
               <span>Board President (you)</span>
             </div>
           </div>
+          <p className="thq-line thq-board-open" role="status">{openText.charAt(0).toUpperCase() + openText.slice(1)}. The board is not recorded as meeting.</p>
           {latest ? (
             <p className="thq-bubble">
               {latest.text} <span className="muted">· {when(latest.at)}</span>

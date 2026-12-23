@@ -193,7 +193,10 @@ export function TradingHqHeader(props: {
               className="thq-nav-link thq-more-btn"
               aria-haspopup="menu"
               aria-expanded={moreOpen}
-              onClick={() => setMoreOpen((v) => !v)}
+              onClick={() => {
+                if (!moreOpen) props.onStatusOpenChange(false);
+                setMoreOpen(!moreOpen);
+              }}
             >
               More ▾
             </button>
@@ -231,7 +234,10 @@ export function TradingHqHeader(props: {
             type="button"
             className={`thq-status${problems.length ? " is-problem" : ""}`}
             aria-expanded={props.statusOpen}
-            onClick={() => props.onStatusOpenChange(!props.statusOpen)}
+            onClick={() => {
+              if (!props.statusOpen) setMoreOpen(false);
+              props.onStatusOpenChange(!props.statusOpen);
+            }}
           >
             <span className="thq-long">{statusLabel}</span>
             <span className="thq-short">{!status ? "…" : problems.length ? `⚠ ${problems.length}` : "OK"}</span>

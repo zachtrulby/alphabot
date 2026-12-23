@@ -181,7 +181,10 @@ export async function GET() {
         strategyProfileId: a.strategyProfile?.id ?? null,
         /** Armed: profile marked active / ready to trade. */
         isActive: Boolean(a.strategyProfile?.isActive),
-        botStatus: (bot?.status === "running" ? "running" : "stopped") as "running" | "stopped",
+        botStatus: (bot?.status === "running" ? "running" : bot?.status === "paused" ? "paused" : "stopped") as
+          | "running"
+          | "paused"
+          | "stopped",
         botInstanceId: bot?.id ?? null,
         pendingHr: pendingHrByAgent.get(a.id) ?? null,
         metrics: a.metricSnapshots.map(serializeSnapshot),
