@@ -29,7 +29,7 @@ export type HqStatusSnap = {
  * POST /api/v1/agents/[id]/bot accepts action "pause" there. On this branch the route accepts
  * only start/stop, so the Pause / Resume buttons stay hidden. Flip to true when #53 is merged.
  */
-export const PAUSE_SUPPORTED = false;
+export const PAUSE_SUPPORTED = true;
 
 /** Polls the read-only HQ status. */
 export function useHqStatus(intervalMs = 15_000) {
