@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { StrategyProfile } from "@alphabot/core-domain";
-import { strategyPresets } from "@alphabot/core-domain";
+import { equityPresets } from "@alphabot/core-domain";
 import { api, errText } from "@/lib/api-client";
 import {
   blankStrategyConfig,
@@ -16,30 +16,40 @@ import {
   type AgentSummary,
   workspaceLane,
 } from "@/lib/gamified-agents";
+import {
+  CRO_RISK_POSTURES,
+  loadDay1State,
+  markKillSwitchDryRunDone,
+  maybeCompleteDay1,
+  resetDay1State,
+  type Day1OnboardingState,
+} from "@/lib/day1-onboarding";
+import {
+  buildPathToFirstLiveTrade,
+  floorCroBrief,
+  type LiveReadinessLite,
+} from "@/lib/path-to-first-live-trade";
+import { requestOpenLiveReadiness } from "@/lib/live-readiness-ui";
 import { DashboardNav } from "../dashboard-nav";
-import { ViewToggle } from "../components/view-toggle";
-import { Coachmark } from "../components/coachmark";
-import { TradingSafetyBar } from "../components/trading-safety-bar";
-import { COACH_KEYS } from "@/lib/coachmarks";
+import { Day1OnboardingWizard } from "../components/day1-onboarding-wizard";
+import { KillSwitchDryRun } from "../components/kill-switch-dry-run";
+import { PathProgressBar } from "../components/path-progress-bar";
+import { QuantAvatar } from "../components/quant-avatar";
 import {
   AgentEditorSheet,
   type AgentEditorCreateSeed,
 } from "../gamified/agent-editor-sheet";
 import { ProgressionStrip } from "./components/progression-strip";
-import { QuantAvatar } from "../components/quant-avatar";
 import type { AgentProgressionSummary } from "@/lib/progression";
 import { useMarketplaceSandbox } from "@/lib/use-marketplace-sandbox";
+import { formatScanAge, type FloorLiveScan, type FloorTapePeek } from "@/lib/floor-live-scan";
 
 type FloorAgent = AgentSummary & {
   botStatus?: "running" | "stopped";
   botInstanceId?: string | null;
-  tapePeek?: {
-    id: string;
-    symbol: string;
-    side: string;
-    pnlUsd: number;
-    resolvedAt: string;
-  }[];
+  tapePeek?: FloorTapePeek[];
+  liveScan?: FloorLiveScan | null;
+  closedTradeCount?: number;
   spark?: number[];
   sessionPnlUsd?: number;
   totalPnlUsd?: number;
@@ -54,12 +64,61 @@ type FloorResponse = {
   agents: FloorAgent[];
 };
 
+type WorkspaceSnap = {
+  workspaceId: string;
+  botMode: string;
+  killSwitch?: boolean;
+  tradingBudgetUsd?: number | null;
+  lossLimitUsd?: number | null;
+  liveReadiness?: LiveReadinessLite;
+};
+
 const BASIC_STRATEGY_SEED: AgentEditorCreateSeed = {
-  config: { ...strategyPresets.conservative, name: "Basic strategy" },
+  config: { ...equityPresets.conservative, name: "Basic strategy" },
   displayName: "Basic strategy",
   origin: "preset",
   presetKey: "basic-strategy",
 };
+
+function liveStateBadge(agent: FloorAgent): { label: string; className: string } {
+  if (agent.botStatus !== "running") {
+    return { label: "Idle", className: "floor-state floor-state--idle" };
+  }
+  const scan = agent.liveScan;
+  if (scan && !scan.stale) {
+    if (scan.kind === "error") {
+      return { label: "Error", className: "floor-state floor-state--cooldown" };
+    }
+    if (scan.kind === "buy") {
+      return { label: "Holding", className: "floor-state floor-state--holding" };
+    }
+    if (scan.kind === "hold") {
+      return { label: "Scanning", className: "floor-state floor-state--scanning" };
+    }
+  }
+  const session = agent.sessionPnlUsd ?? 0;
+  if (session < 0) return { label: "Cooldown", className: "floor-state floor-state--cooldown" };
+  const top = agent.tapePeek?.[0];
+  if (top && (top.side === "buy" || top.side === "hold") && Math.abs(top.pnlUsd) > 1e-9) {
+    return { label: "Holding", className: "floor-state floor-state--holding" };
+  }
+  return { label: "Scanning", className: "floor-state floor-state--scanning" };
+}
+
+function floorStatsLine(agent: FloorAgent, snap: { hitRate: number; decisionCount: number } | null): string {
+  if (snap) {
+    return `${formatHitRate(snap.hitRate)} hit · n=${snap.decisionCount}`;
+  }
+  const scan = agent.liveScan;
+  if (scan && !scan.stale) {
+    const age = formatScanAge(scan.at);
+    return age ? `scanning · checked ${age}` : "scanning";
+  }
+  if (agent.botStatus === "running") {
+    return "waiting for ticks…";
+  }
+  return "No closed trades yet";
+}
 
 function Spark({ values }: { values: number[] }) {
   if (values.length < 2) return <span className="floor-spark floor-spark--empty" aria-hidden />;
@@ -90,6 +149,7 @@ function Spark({ values }: { values: number[] }) {
 
 export function FloorClient() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [agents, setAgents] = useState<FloorAgent[]>([]);
   const [botMode, setBotMode] = useState("paper");
   const [runningCount, setRunningCount] = useState(0);
@@ -107,10 +167,40 @@ export function FloorClient() {
     isActive?: boolean;
   } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [killBusy, setKillBusy] = useState(false);
+  const [workspaceId, setWorkspaceId] = useState<string | null>(null);
+  const [wsSnap, setWsSnap] = useState<WorkspaceSnap | null>(null);
+  const [day1, setDay1] = useState<Day1OnboardingState | null>(null);
+  const [showWizard, setShowWizard] = useState(false);
+  const [showKillDryRun, setShowKillDryRun] = useState(false);
   const { badgesFor } = useMarketplaceSandbox();
 
   const lane = workspaceLane(botMode);
   const atCap = runningCount >= maxConcurrent;
+
+  const refreshWs = useCallback(async () => {
+    const w = await api<WorkspaceSnap>("/api/v1/workspace");
+    if (!w.ok) return;
+    setWsSnap(w.body);
+    setWorkspaceId(w.body.workspaceId);
+    const state = loadDay1State(w.body.workspaceId);
+    setDay1(state);
+    const replay = searchParams?.get("day1") === "replay";
+    if (replay) {
+      const fresh = resetDay1State(w.body.workspaceId);
+      setDay1(fresh);
+      setShowWizard(true);
+      setShowKillDryRun(false);
+      router.replace("/dashboard/floor");
+      return;
+    }
+    if (!state.charterSigned || !state.fundamentalsDeployed) {
+      setShowWizard(true);
+    } else {
+      setShowWizard(false);
+      if (!state.killSwitchDryRunDone) setShowKillDryRun(true);
+    }
+  }, [router, searchParams]);
 
   const refresh = useCallback(async () => {
     const floor = await api<FloorResponse>("/api/v1/floor");
@@ -136,9 +226,9 @@ export function FloorClient() {
 
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+    void refreshWs();
+  }, [refresh, refreshWs]);
 
-  // Faster poll while bots run so PnL / tape stay live for paper/mock POC.
   useEffect(() => {
     const ms = runningCount > 0 ? 3_000 : 12_000;
     const t = setInterval(() => void refresh(), ms);
@@ -153,6 +243,37 @@ export function FloorClient() {
     return { id: a.id, displayName: a.displayName, config };
   }, [agents]);
 
+  const todayPnl = useMemo(
+    () => agents.reduce((sum, a) => sum + (a.sessionPnlUsd ?? 0), 0),
+    [agents],
+  );
+
+  const cashMeter = day1?.startingBudgetUsd ?? tradingBudgetUsd ?? 100;
+  const dayStop =
+    day1 != null ? CRO_RISK_POSTURES[day1.croPosture].dayStopUsd : (wsSnap?.lossLimitUsd ?? 8);
+
+  const paperSoakProgress = useMemo(() => {
+    const item = wsSnap?.liveReadiness?.items.find((i) => i.code === "PAPER_HIT_RATE");
+    if (item?.ok) return 1;
+    const withProg = agents.filter((a) => a.progression);
+    if (withProg.length === 0) return day1?.fundamentalsDeployed ? 0.08 : 0;
+    const avg =
+      withProg.reduce((s, a) => s + (a.progression?.gatesPassed ?? 0) / Math.max(a.progression?.gatesTotal ?? 1, 1), 0) /
+      withProg.length;
+    return Math.min(0.95, Math.max(0.08, avg));
+  }, [agents, day1?.fundamentalsDeployed, wsSnap?.liveReadiness]);
+
+  const pathGates = useMemo(() => {
+    if (!day1) return [];
+    return buildPathToFirstLiveTrade({
+      day1,
+      liveReadiness: wsSnap?.liveReadiness,
+      paperSoakProgress,
+      settledCashUsd: null,
+      botMode,
+    });
+  }, [day1, wsSnap?.liveReadiness, paperSoakProgress, botMode]);
+
   function openHire(seed?: AgentEditorCreateSeed | null) {
     setEditTarget(null);
     setCreateSeed(seed === undefined ? BASIC_STRATEGY_SEED : seed);
@@ -161,8 +282,7 @@ export function FloorClient() {
 
   function openModify(agent: FloorAgent) {
     const config =
-      parseVersionConfig(agent.activeVersion?.config) ??
-      blankStrategyConfig(agent.displayName);
+      parseVersionConfig(agent.activeVersion?.config) ?? blankStrategyConfig(agent.displayName);
     setCreateSeed(null);
     setEditTarget({
       id: agent.id,
@@ -213,6 +333,42 @@ export function FloorClient() {
     void refresh();
   }
 
+  async function setKill(enabled: boolean) {
+    setKillBusy(true);
+    const r = await api("/api/v1/kill-switch", {
+      method: "POST",
+      json: { enabled },
+    });
+    setKillBusy(false);
+    if (!r.ok) {
+      setMsg(errText(r.body.error));
+      return;
+    }
+    setMsg(enabled ? "Kill switch on — trading blocked." : "Kill switch off.");
+    void refreshWs();
+  }
+
+  function onDay1Deployed(next: Day1OnboardingState) {
+    setDay1(next);
+    setShowWizard(false);
+    setShowKillDryRun(!next.killSwitchDryRunDone);
+  }
+
+  function onKillDryRunComplete() {
+    if (!day1 || !workspaceId) return;
+    const next = maybeCompleteDay1(markKillSwitchDryRunDone(day1));
+    setDay1(next);
+    setShowKillDryRun(false);
+  }
+
+  function onKillDryRunSkip() {
+    if (!day1) return;
+    // Still mark done so Day-1 can complete; user can replay anytime.
+    const next = maybeCompleteDay1(markKillSwitchDryRunDone(day1));
+    setDay1(next);
+    setShowKillDryRun(false);
+  }
+
   if (disabled) {
     return (
       <main className="ag-shell">
@@ -225,99 +381,124 @@ export function FloorClient() {
 
   const empty = agents.length === 0;
   const modeLive = botMode.startsWith("live");
+  const showFloorChrome = day1?.fundamentalsDeployed === true && !showWizard;
 
   return (
-    <main className="ag-shell floor-shell">
+    <main className="ag-shell floor-shell floor-shell--v3">
       <div className="row" style={{ justifyContent: "space-between", marginBottom: "0.65rem" }}>
         <div>
           <p className="ag-kicker">
-            {runningCount > 0 ? <span className="mm-live-dot" aria-hidden /> : null} Alphabot · trading
-            floor
+            {runningCount > 0 ? <span className="mm-live-dot" aria-hidden /> : null}{" "}
+            {day1?.firmName ? `${day1.firmName} · ` : ""}Managing Partner Floor
           </p>
           <h1 style={{ margin: "0.2rem 0 0", fontSize: "1.75rem", letterSpacing: "-0.02em" }}>
             Floor
           </h1>
           <p className="muted" style={{ margin: "0.35rem 0 0", fontSize: "0.9rem", maxWidth: "40rem" }}>
-            Concurrent quants ·{" "}
+            Real-time desk ·{" "}
             <span className={modeLive ? "warn" : undefined}>
               {metricModeLabel(lane)}
               {modeLive ? " (live)" : " (paper)"}
             </span>
             {" · "}
             {runningCount}/{maxConcurrent} running
-            {atCap ? " · at cap" : ""}
           </p>
         </div>
-        <div className="row" style={{ gap: "0.5rem", alignItems: "flex-start", flexWrap: "wrap" }}>
-          <ViewToggle />
-          <DashboardNav includeHome={false} hideFloorBoardroom />
-        </div>
+        <DashboardNav includeHome={false} />
       </div>
 
-      <TradingSafetyBar compact className="floor-safety" />
+      {showFloorChrome && day1 ? (
+        <>
+          <div className="floor-cro-banner" role="status">
+            <p style={{ margin: 0 }}>{floorCroBrief(day1)}</p>
+          </div>
+          <PathProgressBar gates={pathGates} className="floor-path-bar" />
+          <div className="floor-meters" aria-label="Desk meters">
+            <div className="floor-meter">
+              <span className="muted">Today P&amp;L</span>
+              <strong className={todayPnl >= 0 ? "ok" : "bad"}>{formatUsd(todayPnl)}</strong>
+              <span className="muted">vs −${dayStop}/day stop</span>
+            </div>
+            <div className="floor-meter">
+              <span className="muted">$100 T+1 cash</span>
+              <div
+                className="floor-cash-meter"
+                role="meter"
+                aria-valuenow={cashMeter}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label="Settled cash meter"
+              >
+                <span style={{ width: `${Math.min(100, cashMeter)}%` }} />
+              </div>
+              <span className="muted">Whole shares · settled</span>
+            </div>
+            <div className="floor-meter floor-meter--kill">
+              <button
+                className="btn btn-danger"
+                type="button"
+                disabled={killBusy}
+                onClick={() => void setKill(!(wsSnap?.killSwitch))}
+              >
+                {wsSnap?.killSwitch ? "Resume (Kill off)" : "Kill Switch"}
+              </button>
+              <button
+                className="btn btn-ghost"
+                type="button"
+                onClick={() => requestOpenLiveReadiness()}
+              >
+                Live Readiness
+              </button>
+            </div>
+          </div>
+        </>
+      ) : null}
 
       <div className="row" style={{ marginBottom: "1rem", gap: "0.5rem", flexWrap: "wrap" }}>
         <button className="btn" type="button" onClick={() => openHire(BASIC_STRATEGY_SEED)}>
           Hire quant
         </button>
-        <Link className="btn btn-ghost" href="/dashboard/campus">
-          ← Campus
-        </Link>
         <Link className="btn" href="/dashboard/floor/office">
           Manager’s Office
         </Link>
         <Link className="btn btn-ghost" href="/dashboard/committee">
           Boardroom →
         </Link>
-        <Link className="btn btn-ghost" href="/dashboard/legacies">
-          Wall of Legacies →
-        </Link>
         <Link className="btn btn-ghost" href="/dashboard/marketplace">
           Marketplace →
+        </Link>
+        <Link className="btn btn-ghost" href="/dashboard/mind-map">
+          Execution Trace
         </Link>
       </div>
 
       {msg ? <p className="muted">{msg}</p> : null}
 
-      <Coachmark
-        storageKey={COACH_KEYS.floor}
-        className="floor-coach"
-        title={empty ? "Welcome to the Floor" : "Open a live desk"}
-        body={
-          empty
-            ? `Hire Basic strategy first, then Start trading (up to ${maxConcurrent} concurrent). Manager’s Office has named candidates; Boardroom is for HR clearance.`
-            : "Click a card for chart + tape. Live cards pulse while running. Fire soft-archives to Legacies — never hard-deletes."
-        }
-        cta={empty ? "Hire Basic strategy" : "Manager’s Office"}
-        onCta={
-          empty
-            ? () => openHire(BASIC_STRATEGY_SEED)
-            : () => router.push("/dashboard/floor/office")
-        }
-      />
-
-      {empty ? (
+      {empty && showFloorChrome ? (
         <section className="card ag-empty floor-empty-presence">
-          <h2 style={{ marginTop: 0 }}>Hire your first quant</h2>
+          <h2 style={{ marginTop: 0 }}>Fundamentals Group on paper</h2>
           <p className="muted">
-            Novices typically start with <strong>Basic strategy</strong> — then Start trading (up to{" "}
-            {maxConcurrent} concurrent).
+            Your charter is signed. Hire from Manager’s Office or deploy a Basic strategy seed, then
+            Start trading — up to {maxConcurrent} concurrent.
           </p>
           <div className="ag-empty-ctas">
             <button className="btn" type="button" onClick={() => openHire(BASIC_STRATEGY_SEED)}>
               Hire Basic strategy
             </button>
-            <button className="btn btn-ghost" type="button" onClick={() => openHire(null)}>
-              Hire custom…
-            </button>
+            <Link className="btn btn-ghost" href="/dashboard/floor/office">
+              Open Manager’s Office
+            </Link>
           </div>
         </section>
-      ) : (
+      ) : null}
+
+      {!empty ? (
         <div className="ag-grid floor-grid floor-grid--presence">
           {agents.map((agent, index) => {
             const snap = snapshotForMode(agent.metrics, lane, "30d");
             const live = agent.botStatus === "running";
             const peek = agent.tapePeek ?? [];
+            const state = liveStateBadge(agent);
             return (
               <article
                 key={agent.id}
@@ -338,14 +519,7 @@ export function FloorClient() {
                       />
                       <div>
                         <h2 style={{ margin: 0, fontSize: "1.05rem" }}>{agent.displayName}</h2>
-                        {live ? (
-                          <span className="ag-pill ag-pill--ok">
-                            <span className="mm-live-dot" style={{ marginRight: 4 }} />
-                            Live
-                          </span>
-                        ) : (
-                          <span className="ag-pill">Idle</span>
-                        )}
+                        <span className={state.className}>{state.label}</span>
                         <span className={`ag-pill${modeLive ? " ag-pill--warm" : ""}`}>
                           {metricModeLabel(lane)}
                         </span>
@@ -358,36 +532,38 @@ export function FloorClient() {
                       PnL {formatUsd(agent.totalPnlUsd ?? snap?.profitUsd ?? 0)}
                     </span>
                     {" · "}
-                    <span>
-                      today {formatUsd(agent.sessionPnlUsd ?? 0)}
-                    </span>
-                    {snap ? (
-                      <>
-                        {" · "}
-                        {formatHitRate(snap.hitRate)} hit · n={snap.decisionCount}
-                      </>
-                    ) : (
-                      " · waiting for ticks…"
-                    )}
+                    <span>today {formatUsd(agent.sessionPnlUsd ?? 0)}</span>
+                    {" · "}
+                    {floorStatsLine(agent, snap)}
                   </div>
                   <ul className="floor-tape-peek">
                     {peek.length === 0 ? (
-                      <li className="muted">No recent activity</li>
+                      <li className="muted">
+                        {agent.botStatus === "running" ? "No closed trades yet" : "No recent activity"}
+                      </li>
                     ) : (
                       peek.map((t) => (
                         <li key={t.id}>
                           <span
                             className={
-                              t.pnlUsd > 0
-                                ? "ok"
-                                : t.pnlUsd < 0 || t.side === "sell"
-                                  ? "bad"
-                                  : "muted"
+                              t.side === "error"
+                                ? "bad"
+                                : t.pnlUsd > 0
+                                  ? "ok"
+                                  : t.pnlUsd < 0 || t.side === "sell"
+                                    ? "bad"
+                                    : "muted"
                             }
                           >
                             {t.side.toUpperCase()} {t.symbol}
                           </span>{" "}
-                          <span className={t.pnlUsd >= 0 ? "ok" : "bad"}>{formatUsd(t.pnlUsd)}</span>
+                          {t.live && t.detail ? (
+                            <span className="muted floor-tape-detail" title={t.detail}>
+                              {t.detail.length > 48 ? `${t.detail.slice(0, 48)}…` : t.detail}
+                            </span>
+                          ) : (
+                            <span className={t.pnlUsd >= 0 ? "ok" : "bad"}>{formatUsd(t.pnlUsd)}</span>
+                          )}
                         </li>
                       ))
                     )}
@@ -402,7 +578,7 @@ export function FloorClient() {
                   <button
                     className="btn btn-ghost"
                     type="button"
-                    disabled={busyId === agent.id || (actionDisabledStart(agent, atCap))}
+                    disabled={busyId === agent.id || actionDisabledStart(agent, atCap)}
                     onClick={() => void toggleRun(agent)}
                   >
                     {agent.botStatus === "running" ? "Stop" : "Start"}
@@ -423,7 +599,7 @@ export function FloorClient() {
             );
           })}
         </div>
-      )}
+      ) : null}
 
       <AgentEditorSheet
         open={sheetOpen}
@@ -441,6 +617,21 @@ export function FloorClient() {
             router.push(`/dashboard/floor/${opts.id}`);
           }
         }}
+      />
+
+      {day1 ? (
+        <Day1OnboardingWizard
+          open={showWizard}
+          state={day1}
+          onChange={setDay1}
+          onDeployed={onDay1Deployed}
+        />
+      ) : null}
+
+      <KillSwitchDryRun
+        open={showKillDryRun && !showWizard}
+        onComplete={onKillDryRunComplete}
+        onSkip={onKillDryRunSkip}
       />
     </main>
   );

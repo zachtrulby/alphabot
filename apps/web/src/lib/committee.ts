@@ -1,5 +1,9 @@
 import type { Prisma } from "@alphabot/db";
-import { agentVersionConfigSchema, strategyPresets } from "@alphabot/core-domain";
+import {
+  agentVersionConfigSchema,
+  equityPresets,
+  toUsEquityStrategyProfile,
+} from "@alphabot/core-domain";
 import { prisma } from "./prisma";
 import { createAgentWithVersion, publishAgentVersion } from "./agents";
 import { startBotForAgent, stopBotForAgent } from "./concurrent-bots";
@@ -117,13 +121,14 @@ export async function executeHrProposal(input: {
 
   if (proposal.action === "hire") {
     const rawConfig = payload.config ?? {
-      ...strategyPresets.conservative,
+      ...equityPresets.conservative,
       name: payload.displayName?.trim() || "Basic strategy",
     };
     const config = agentVersionConfigSchema.safeParse(rawConfig);
     if (!config.success) {
       return { ok: false, error: "Hire proposal missing valid config", status: 400 };
     }
+    const equityConfig = toUsEquityStrategyProfile(config.data);
     const hirePayload = payload as {
       hitRate?: number;
       decisionCount?: number;
@@ -138,13 +143,13 @@ export async function executeHrProposal(input: {
       });
       if (!gate.ok) return { ok: false, error: gate.error, status: 403 };
     }
-    const name = payload.displayName?.trim() || config.data.name || "Board hire";
+    const name = payload.displayName?.trim() || equityConfig.name || "Board hire";
     const created = await createAgentWithVersion({
       workspaceId: input.workspaceId,
       userId: input.userId,
       displayName: name,
       origin: "preset",
-      config: config.data,
+      config: equityConfig,
       changeSummary: payload.changeSummary ?? "Hired via Steering Committee (President cleared)",
       activate: true,
       createdBy: "system",

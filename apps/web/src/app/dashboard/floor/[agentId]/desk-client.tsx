@@ -15,7 +15,6 @@ import {
 import { AgentEditorSheet } from "../../gamified/agent-editor-sheet";
 import { DashboardNav } from "../../dashboard-nav";
 import { Coachmark } from "../../components/coachmark";
-import { ViewToggle } from "../../components/view-toggle";
 import { COACH_KEYS } from "@/lib/coachmarks";
 import { DecisionStrip } from "../components/decision-strip";
 import { PnlHeader } from "../components/pnl-header";
@@ -292,8 +291,7 @@ export function DeskClient({ agentId }: { agentId: string }) {
           </div>
         </div>
         <div className="row" style={{ gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
-          <ViewToggle />
-          <DashboardNav includeHome={false} hideFloorBoardroom />
+          <DashboardNav includeHome={false} />
           <button
             className="btn"
             type="button"
@@ -314,7 +312,7 @@ export function DeskClient({ agentId }: { agentId: string }) {
             Fire
           </button>
           <Link className="btn btn-ghost" href={`/dashboard/mind-map?agentId=${agent.id}`}>
-            Why (decision chain)
+            Execution Trace
           </Link>
         </div>
       </div>

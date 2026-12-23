@@ -14,8 +14,15 @@ import {
   buildAgentProgressionSummary,
   progressionModeForBotMode,
 } from "@/lib/progression";
+import {
+  buildLiveScanFromRun,
+  isFloorLedgerRow,
+  latestRunByAgent,
+  mergeTapePeekWithLiveScan,
+  type FloorTapePeek,
+} from "@/lib/floor-live-scan";
 
-/** Floor aggregate: quants + per-card runtime, tape peek, spark. */
+/** Floor aggregate: quants + per-card runtime, tape peek, live scan, spark. */
 export async function GET() {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -58,6 +65,37 @@ export async function GET() {
     }),
   ]);
 
+  const agentIds = agents.map((a) => a.id);
+  const recentRuns =
+    agentIds.length === 0
+      ? []
+      : await prisma.botRun.findMany({
+          where: { workspaceId: ws.id, agentId: { in: agentIds } },
+          orderBy: { createdAt: "desc" },
+          take: Math.min(agentIds.length * 4, 80),
+          select: {
+            id: true,
+            agentId: true,
+            symbol: true,
+            status: true,
+            createdAt: true,
+            completedAt: true,
+            cards: {
+              where: { cardType: { in: ["Signal", "ErrorOrReject"] } },
+              orderBy: { createdAt: "desc" },
+              take: 2,
+              select: {
+                id: true,
+                cardType: true,
+                title: true,
+                summary: true,
+                createdAt: true,
+              },
+            },
+          },
+        });
+  const runByAgent = latestRunByAgent(recentRuns);
+
   const pendingHrByAgent = new Map<string, { action: string; proposalId: string }>();
   for (const p of pendingHr) {
     if (p.agentId && !pendingHrByAgent.has(p.agentId)) {
@@ -80,6 +118,7 @@ export async function GET() {
   }
 
   const progressionMode = progressionModeForBotMode(ws.botMode);
+  const nowMs = Date.now();
 
   return NextResponse.json({
     botMode: ws.botMode,
@@ -90,14 +129,12 @@ export async function GET() {
       const bot = botByAgent.get(a.id) ?? null;
       const dayStart = new Date();
       dayStart.setHours(0, 0, 0, 0);
-      const ledger = a.tradeOutcomes.filter((o) => {
-        const pnl = Math.abs(Number(o.pnlUsd));
-        if (o.side === "hold" || o.side === "buy") return pnl > 1e-9;
-        return true;
-      });
-      // Tape peek + spark stay on the recent 40 ledger rows (UI contract).
+      const ledger = a.tradeOutcomes.filter((o) =>
+        isFloorLedgerRow(o.side, Number(o.pnlUsd)),
+      );
+      // Closed / MTM ledger for spark + session PnL (exclude live-scan synthetic rows).
       const recent = ledger.slice(0, 40);
-      const peek = recent.slice(0, 5).map((o) => ({
+      const ledgerPeek: FloorTapePeek[] = recent.slice(0, 5).map((o) => ({
         id: o.id,
         symbol: o.symbol,
         side: o.side,
@@ -105,6 +142,8 @@ export async function GET() {
         resolvedAt: o.resolvedAt.toISOString(),
         metricMode: o.metricMode,
       }));
+      const liveScan = buildLiveScanFromRun(runByAgent.get(a.id), nowMs);
+      const peek = mergeTapePeekWithLiveScan(ledgerPeek, liveScan);
       // Spark: cumulative ledger PnL (realized sells + standing open MTM holds).
       let cum = 0;
       const spark = recent
@@ -118,6 +157,9 @@ export async function GET() {
         .filter((o) => o.resolvedAt >= dayStart)
         .reduce((s, o) => s + Number(o.pnlUsd), 0);
       const totalPnlUsd = ledger.reduce((s, o) => s + Number(o.pnlUsd), 0);
+      const closedTradeCount = a.tradeOutcomes.filter(
+        (o) => o.side === "sell" || (o.side === "buy" && Math.abs(Number(o.pnlUsd)) > 1e-9),
+      ).length;
       const progression = buildAgentProgressionSummary({
         metricMode: progressionMode,
         outcomes: a.tradeOutcomes,
@@ -140,6 +182,8 @@ export async function GET() {
         pendingHr: pendingHrByAgent.get(a.id) ?? null,
         metrics: a.metricSnapshots.map(serializeSnapshot),
         tapePeek: peek,
+        liveScan,
+        closedTradeCount,
         spark,
         sessionPnlUsd,
         totalPnlUsd,

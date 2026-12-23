@@ -1,4 +1,3 @@
-import type { StrategyProfile } from "@alphabot/core-domain";
 import {
   HIRE_MIN_DECISIONS,
   HIRE_MIN_HIT_RATE,
@@ -6,10 +5,18 @@ import {
   evaluateHireEligibility,
   hireBlockReason,
   meetsHireFloor,
-  strategyPresets,
+  toUsEquityStrategyProfile,
   type HireEligibility,
 } from "@alphabot/core-domain";
 import { prisma } from "./prisma";
+import {
+  blendConfigs,
+  seedCandidates,
+  type HiringCandidate,
+} from "./office-candidates-config";
+
+export type { HiringCandidate };
+export { blendConfigs, seedCandidates };
 
 /** Given names for composite hires — sampled at random each generation. */
 const CANDIDATE_FIRST_NAMES = [
@@ -71,22 +78,6 @@ const CANDIDATE_LAST_NAMES = [
   "Zimmerman",
 ] as const;
 
-export type HiringCandidate = {
-  id: string;
-  displayName: string;
-  background: string;
-  hitRate: number;
-  profitVolumeUsd: number;
-  decisionCount: number;
-  monteCarloUniverseSize: number;
-  sourceAgentIds: string[];
-  sourceMetricMode: string;
-  config: StrategyProfile;
-  hireStatus: HireEligibility;
-  hireEligible: boolean;
-  blockReason: string | null;
-};
-
 function clamp(n: number, lo: number, hi: number) {
   return Math.min(hi, Math.max(lo, n));
 }
@@ -132,32 +123,6 @@ export function randomCandidateNames(count: number, avoid: ReadonlySet<string> =
   return out;
 }
 
-function blendConfigs(parents: StrategyProfile[], displayName: string): StrategyProfile {
-  const symbols = [...new Set(parents.flatMap((p) => p.symbols))];
-  const timeframes = [...new Set(parents.flatMap((p) => p.timeframes))] as StrategyProfile["timeframes"];
-  const avg = (pick: (p: StrategyProfile) => number) =>
-    parents.reduce((s, p) => s + pick(p), 0) / Math.max(parents.length, 1);
-
-  const blended = {
-    version: 1 as const,
-    name: displayName,
-    symbols: symbols.length ? symbols : strategyPresets.conservative.symbols,
-    timeframes: timeframes.length ? timeframes : strategyPresets.conservative.timeframes,
-    monteCarloPaths: Math.round(avg((p) => p.monteCarloPaths)),
-    // Paper-first: never inherit oversized experimental notionals into a fresh hire.
-    maxNotionalUsd: Math.min(1_000, Math.round(avg((p) => p.maxNotionalUsd))),
-    maxDailyOrders: Math.round(avg((p) => p.maxDailyOrders)),
-    maxDrawdownPct: Math.min(12, Math.round(avg((p) => p.maxDrawdownPct) * 10) / 10),
-    stdDevEntryMultiplier: Math.round(avg((p) => p.stdDevEntryMultiplier) * 100) / 100,
-    sentimentWeight: Math.round(avg((p) => p.sentimentWeight) * 100) / 100,
-    window1h: Math.round(avg((p) => p.window1h)),
-    window24h: Math.round(avg((p) => p.window24h)),
-    slippageBps: Math.round(avg((p) => p.slippageBps)),
-    feeBps: Math.round(avg((p) => p.feeBps)),
-  };
-  return agentVersionConfigSchema.parse(blended);
-}
-
 function bioFor(input: {
   displayName: string;
   hitRate: number;
@@ -193,50 +158,6 @@ async function existingAgentNames(workspaceId: string): Promise<Set<string>> {
   return new Set(rows.map((r) => r.displayName));
 }
 
-function seedCandidates(names: string[]): HiringCandidate[] {
-  const presets = [
-    strategyPresets.conservative,
-    strategyPresets.balanced,
-    strategyPresets.experimental,
-  ];
-  return names.slice(0, 3).map((displayName, i) => {
-    const base = presets[i]!;
-    const hitRate = [0.62, 0.58, 0.55][i]!;
-    const universe = base.monteCarloPaths * (8 + i * 3);
-    const profitVolumeUsd = [12_400, 9_800, 15_200][i]!;
-    // Paper-first seeds: cap experimental size so first hires cannot bleed like a −$249 hold tape.
-    const config = {
-      ...base,
-      name: displayName,
-      maxNotionalUsd: Math.min(base.maxNotionalUsd, i === 0 ? 500 : i === 1 ? 750 : 1_000),
-      maxDrawdownPct: Math.min(base.maxDrawdownPct, i === 0 ? 5 : i === 1 ? 10 : 12),
-    };
-    const hireStatus = evaluateHireEligibility({ hitRate, decisionCount: universe, isSeed: true });
-    return {
-      id: `seed-${slugName(displayName)}`,
-      displayName,
-      hitRate,
-      profitVolumeUsd,
-      decisionCount: universe,
-      monteCarloUniverseSize: universe,
-      sourceAgentIds: [],
-      sourceMetricMode: "seed",
-      config,
-      hireStatus,
-      hireEligible: true,
-      blockReason: null,
-      background: bioFor({
-        displayName,
-        hitRate,
-        profitVolumeUsd,
-        universe,
-        parents: [],
-        hireStatus,
-      }),
-    };
-  });
-}
-
 function blockedWatchCandidates(
   snapshots: Array<{
     agentId: string;
@@ -253,7 +174,9 @@ function blockedWatchCandidates(
     const hitRate = clamp(Number(s.hitRate), 0, 1);
     const hireStatus = evaluateHireEligibility({ hitRate, decisionCount: s.decisionCount });
     if (hireStatus === "eligible") continue;
-    const config = agentVersionConfigSchema.parse(s.agent.activeVersion.configJson);
+    const config = toUsEquityStrategyProfile(
+      agentVersionConfigSchema.parse(s.agent.activeVersion.configJson),
+    );
     out.push({
       id: `watch-${s.agentId.slice(0, 8)}`,
       displayName: s.agent.displayName,

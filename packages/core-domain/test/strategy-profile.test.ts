@@ -4,7 +4,13 @@ import {
   createAgentBodySchema,
   publishAgentVersionBodySchema,
 } from "../src/gamified-agents.js";
-import { strategyProfileSchema } from "../src/strategy-profile.js";
+import {
+  ensureUsEquitySymbols,
+  equityPresets,
+  isCryptoTradingSymbol,
+  strategyProfileSchema,
+  toUsEquityStrategyProfile,
+} from "../src/strategy-profile.js";
 
 const baseConfig = {
   version: 1 as const,
@@ -65,4 +71,31 @@ test("createAgentBodySchema still accepts legacy configs that omit windows", () 
   });
   assert.equal(parsed.config.window1h, 20);
   assert.equal(parsed.config.window24h, 10);
+});
+
+test("isCryptoTradingSymbol detects CEX pairs but not US equity tickers", () => {
+  assert.equal(isCryptoTradingSymbol("BTC/USDT"), true);
+  assert.equal(isCryptoTradingSymbol("ETH/USD"), true);
+  assert.equal(isCryptoTradingSymbol("SOL-USD"), true);
+  assert.equal(isCryptoTradingSymbol("F"), false);
+  assert.equal(isCryptoTradingSymbol("SOFI"), false);
+  assert.equal(isCryptoTradingSymbol("BRK-B"), false);
+  assert.equal(isCryptoTradingSymbol("SPLG"), false);
+});
+
+test("ensureUsEquitySymbols strips crypto and falls back to equity presets", () => {
+  assert.deepEqual(ensureUsEquitySymbols(["BTC/USDT", "F", "ETH/USDT"]), ["F"]);
+  assert.deepEqual(ensureUsEquitySymbols(["BTC/USDT", "ETH/USDT"]), [
+    ...equityPresets.conservative.symbols,
+  ]);
+});
+
+test("toUsEquityStrategyProfile rewrites crypto presets onto US equities", () => {
+  const crypto = strategyProfileSchema.parse({
+    ...baseConfig,
+    symbols: ["BTC/USDT", "ETH/USDT"],
+  });
+  const equity = toUsEquityStrategyProfile(crypto);
+  assert.ok(equity.symbols.every((s) => !isCryptoTradingSymbol(s)));
+  assert.deepEqual(equity.symbols, [...equityPresets.conservative.symbols]);
 });

@@ -18,6 +18,12 @@
     "src/lib/marketplace-entitlements.ts",
     "src/lib/marketplace-sandbox.ts",
     "src/lib/marketplace-impact.ts",
+    "src/lib/day1-onboarding.ts",
+    "src/lib/path-to-first-live-trade.ts",
+    "src/lib/provenance-audit-stamp.ts",
+    "src/lib/live-readiness-ui.ts",
+    "src/lib/floor-live-scan.ts",
+    "src/lib/office-candidates-config.ts",
     "test/**/*"
   ]
 }

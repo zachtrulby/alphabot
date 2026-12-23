@@ -60,11 +60,42 @@ export async function processSignalTick(prisma: PrismaClient, executionQueue: Qu
   } else if (boundBot?.agentVersionId) {
     const ver = await prisma.agentVersion.findUnique({ where: { id: boundBot.agentVersionId } });
     if (ver) agentRef = { agentId: ver.agentId, agentVersionId: ver.id };
+  } else if (boundBot?.agentId) {
+    // Bot bound to an agent without version id — resolve active version.
+    const agent = await prisma.agent.findFirst({
+      where: { id: boundBot.agentId, workspaceId: ws.id, archivedAt: null },
+      select: { id: true, activeVersionId: true },
+    });
+    if (agent?.activeVersionId) {
+      agentRef = { agentId: agent.id, agentVersionId: agent.activeVersionId };
+    }
   } else if (profileRow) {
     agentRef = await ensureAgentForProfile(prisma, ws.id, profileRow.id);
   } else {
     profileRow = await prisma.strategyProfile.findFirst({ where: { workspaceId: ws.id, isActive: true } });
     agentRef = profileRow ? await resolveActiveAgent(prisma, ws.id) : null;
+  }
+
+  // Hired quants may have agentId/agentVersionId set while strategyProfileId is null —
+  // recover the profile (or version config) so ticks don't silently skip with no_profile.
+  let profileConfigJson: unknown = profileRow?.configJson ?? null;
+  if (!profileConfigJson && agentRef) {
+    const linked = await prisma.strategyProfile.findFirst({
+      where: { workspaceId: ws.id, agentId: agentRef.agentId },
+    });
+    if (linked) {
+      profileRow = linked;
+      profileConfigJson = linked.configJson;
+      if (boundBot && !boundBot.strategyProfileId) {
+        await prisma.botInstance.update({
+          where: { id: boundBot.id },
+          data: { strategyProfileId: linked.id, agentVersionId: agentRef.agentVersionId },
+        });
+      }
+    } else if (agentRef.agentVersionId) {
+      const ver = await prisma.agentVersion.findUnique({ where: { id: agentRef.agentVersionId } });
+      if (ver) profileConfigJson = ver.configJson;
+    }
   }
 
   const botInstanceId = await ensureBotInstance(prisma, ws.id, boundBot?.id ?? input.botInstanceId ?? null, agentRef);
@@ -113,7 +144,7 @@ export async function processSignalTick(prisma: PrismaClient, executionQueue: Qu
     }
   }
 
-  if (!profileRow) {
+  if (!profileConfigJson) {
     const chain = await CardChain.start(prisma, {
       workspaceId: ws.id,
       botInstanceId,
@@ -125,7 +156,7 @@ export async function processSignalTick(prisma: PrismaClient, executionQueue: Qu
     await chain.finish("rejected");
     return { skipped: "no_profile" };
   }
-  const profile = strategyProfileSchema.parse(profileRow.configJson);
+  const profile = strategyProfileSchema.parse(profileConfigJson);
   const usesBroker = isLiveMode(mode) || mode === "live_shadow";
   const active = usesBroker ? await getActiveBroker(prisma, ws.id) : null;
   const md = await getMarketData(prisma, ws.id, { broker: active?.broker, allowMock: !usesBroker });

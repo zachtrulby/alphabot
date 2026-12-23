@@ -1,63 +1,141 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { api } from "@/lib/api-client";
+import { subscribeLiveReadinessOpen } from "@/lib/live-readiness-ui";
+import {
+  liveReadinessPillLabel,
+  type LiveReadinessLite,
+} from "@/lib/path-to-first-live-trade";
+import { LiveReadinessDrawer } from "./components/live-readiness-drawer";
 
-/** V2 primary surfaces — Campus home; Floor ⇄ Boardroom; Office under Floor. */
+/** V3 Managing Partner rooms — Floor · Office · Boardroom · Marketplace. */
 export const DASHBOARD_PRIMARY_NAV = [
-  { href: "/dashboard/campus", label: "Campus", match: "/dashboard/campus" },
   { href: "/dashboard/floor", label: "Floor", match: "/dashboard/floor" },
-  { href: "/dashboard/hq", label: "HQ Live", match: "/dashboard/hq" },
+  {
+    href: "/dashboard/floor/office",
+    label: "Manager's Office",
+    match: "/dashboard/floor/office",
+  },
   { href: "/dashboard/committee", label: "Boardroom", match: "/dashboard/committee" },
-  { href: "/dashboard/legacies", label: "Legacies", match: "/dashboard/legacies" },
-  { href: "/dashboard/marketplace", label: "Marketplace", match: "/dashboard/marketplace" },
-  { href: "/dashboard/arena", label: "Arena", match: "/dashboard/arena" },
-  { href: "/dashboard/connect/webull", label: "Connect", match: "/dashboard/connect" },
+  {
+    href: "/dashboard/marketplace",
+    label: "Marketplace",
+    match: "/dashboard/marketplace",
+  },
 ] as const;
 
-export function DashboardNav(props: {
+type WorkspaceSnap = {
+  botMode: string;
+  killSwitch?: boolean;
+  liveReadiness?: LiveReadinessLite;
+};
+
+type CommitteeSnap = {
+  pendingHrCount?: number;
+  openTradingCount?: number;
+};
+
+export function DashboardNav(_props: {
   includeHome?: boolean;
-  /** When ViewToggle is shown, hide Floor/Boardroom peers to avoid duplicates. */
+  /** @deprecated V3 nav is already four rooms; kept for call-site compat. */
   hideFloorBoardroom?: boolean;
 }) {
+  void _props;
   const pathname = usePathname() ?? "";
-  const includeHome = props.includeHome !== false;
-  const hideFloorBoardroom = Boolean(props.hideFloorBoardroom);
+  const router = useRouter();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [ws, setWs] = useState<WorkspaceSnap | null>(null);
+  const [decisionsReady, setDecisionsReady] = useState(0);
+
+  const refreshChrome = useCallback(async () => {
+    const [w, c] = await Promise.all([
+      api<WorkspaceSnap>("/api/v1/workspace"),
+      api<CommitteeSnap>("/api/v1/committee?hrStatus=pending&tradingStatus=open"),
+    ]);
+    if (w.ok) setWs(w.body);
+    if (c.ok) {
+      setDecisionsReady((c.body.pendingHrCount ?? 0) + (c.body.openTradingCount ?? 0));
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshChrome();
+    const t = setInterval(() => void refreshChrome(), 20_000);
+    return () => clearInterval(t);
+  }, [refreshChrome]);
+
+  useEffect(() => {
+    return subscribeLiveReadinessOpen((opts) => {
+      setDrawerOpen(true);
+      if (opts?.replayDay1) {
+        /* drawer handles replay */
+      }
+    });
+  }, []);
+
+  const pill = liveReadinessPillLabel({
+    botMode: ws?.botMode,
+    killSwitch: ws?.killSwitch,
+    liveReadiness: ws?.liveReadiness,
+  });
 
   return (
-    <nav className="dash-nav" aria-label="Primary">
-      {includeHome ? (
-        <Link
-          className={`btn btn-ghost dash-nav-link${
-            pathname === "/dashboard" || pathname.startsWith("/dashboard/campus") ? " is-active" : ""
-          }`}
-          href="/dashboard/campus"
+    <>
+      <div className="dash-nav-cluster">
+        <nav className="dash-nav" aria-label="Primary">
+          {DASHBOARD_PRIMARY_NAV.map((item) => {
+            // Office is nested under /dashboard/floor — avoid Floor stealing active.
+            let active =
+              pathname === item.match || pathname.startsWith(`${item.match}/`);
+            if (item.href === "/dashboard/floor") {
+              active =
+                pathname === "/dashboard/floor" ||
+                (pathname.startsWith("/dashboard/floor/") &&
+                  !pathname.startsWith("/dashboard/floor/office"));
+            }
+            if (item.href === "/dashboard/floor/office") {
+              active = pathname.startsWith("/dashboard/floor/office");
+            }
+            const showBadge = item.href === "/dashboard/committee" && decisionsReady > 0;
+            return (
+              <Link
+                key={item.href}
+                className={`btn btn-ghost dash-nav-link${active ? " is-active" : ""}`}
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+              >
+                {item.label}
+                {showBadge ? (
+                  <span className="dash-nav-badge" title={`${decisionsReady} decisions ready`}>
+                    {decisionsReady} Decisions Ready
+                  </span>
+                ) : null}
+              </Link>
+            );
+          })}
+        </nav>
+        <button
+          type="button"
+          className="dash-readiness-pill"
+          onClick={() => setDrawerOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={drawerOpen}
         >
-          Campus
-        </Link>
-      ) : null}
-      {DASHBOARD_PRIMARY_NAV.filter((item) => {
-        if (includeHome && item.href === "/dashboard/campus") return false;
-        if (
-          hideFloorBoardroom &&
-          (item.href === "/dashboard/floor" || item.href === "/dashboard/committee")
-        ) {
-          return false;
-        }
-        return true;
-      }).map((item) => {
-        const active = pathname === item.match || pathname.startsWith(`${item.match}/`);
-        return (
-          <Link
-            key={item.href}
-            className={`btn btn-ghost dash-nav-link${active ? " is-active" : ""}`}
-            href={item.href}
-            aria-current={active ? "page" : undefined}
-          >
-            {item.label}
-          </Link>
-        );
-      })}
-    </nav>
+          {pill}
+        </button>
+      </div>
+      <LiveReadinessDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        onReplayDay1={() => {
+          setDrawerOpen(false);
+          router.push("/dashboard/floor?day1=replay");
+          router.refresh();
+        }}
+      />
+    </>
   );
 }
