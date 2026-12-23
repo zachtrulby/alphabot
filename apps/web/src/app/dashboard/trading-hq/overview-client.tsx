@@ -12,9 +12,13 @@ import {
   formatAxisEt,
   formatSignedPct,
   formatSignedUsd,
+  formatQty,
   formatUsd,
   headline,
   parseBalanceHistory,
+  parseBalanceLine,
+  withLine,
+  type HqLine,
   statusMessage,
   unavailableHistory,
   type HqHistory,
@@ -67,6 +71,7 @@ export function TradingHqOverview() {
   const [viewMode] = useHqViewMode(status?.botMode);
   const [range, setRange] = useState<HqRange>("1w");
   const [history, setHistory] = useState<HqHistory | null>(null);
+  const [line, setLine] = useState<HqLine | null>(null);
   const [loading, setLoading] = useState(true);
   const [updatesPaused, setUpdatesPaused] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
@@ -85,13 +90,24 @@ export function TradingHqOverview() {
 
   const loadHistory = useCallback(async () => {
     if (!viewMode) return;
-    const r = await api<unknown>(`/api/v1/balance-history?mode=${viewMode}&range=${range}`);
+    const [r, l] = await Promise.all([
+      api<unknown>(`/api/v1/balance-history?mode=${viewMode}&range=${range}`),
+      api<unknown>(`/api/v1/balance-line?mode=${viewMode}&range=${range}`),
+    ]);
     if (!r.ok) {
       setHistory(unavailableHistory(viewMode, r.status === 401 ? "You are signed out." : `The server answered ${r.status}.`));
     } else {
       setHistory(parseBalanceHistory(r.body, viewMode));
     }
+    setLine(l.ok ? parseBalanceLine(l.body, viewMode) : null);
     setLoading(false);
+  }, [viewMode, range]);
+
+  // While shares are held and valued live, refresh the line every 10 s (server caches quotes for 8 s).
+  const loadLine = useCallback(async () => {
+    if (!viewMode) return;
+    const l = await api<unknown>(`/api/v1/balance-line?mode=${viewMode}&range=${range}`);
+    if (l.ok) setLine(parseBalanceLine(l.body, viewMode));
   }, [viewMode, range]);
 
   const loadRooms = useCallback(async () => {
@@ -122,7 +138,17 @@ export function TradingHqOverview() {
     return () => clearInterval(t);
   }, [updatesPaused, loadHistory, loadRooms]);
 
-  const h = history && history.mode === viewMode ? history : null;
+  const base = history && history.mode === viewMode ? history : null;
+  const h = base ? withLine(base, line && line.mode === viewMode ? line : null) : null;
+  const liveInfo = h?.line?.live ?? null;
+  const liveActive = !!liveInfo?.live && !updatesPaused;
+
+  useEffect(() => {
+    if (!liveActive) return;
+    const secs = Math.max(5, liveInfo?.refreshSeconds ?? 10);
+    const t = setInterval(() => void loadLine(), secs * 1000);
+    return () => clearInterval(t);
+  }, [liveActive, liveInfo?.refreshSeconds, loadLine]);
   const hd = h ? headline(h) : { balance: null, changeUsd: null, changePct: null, baseline: null };
   const ticker = useMemo(() => (h ? buildTicker(h) : []), [h]);
   const chart = useMemo(() => (h ? buildChart(h, phone ? PHONE_CHART : undefined) : null), [h, phone]);
@@ -130,6 +156,8 @@ export function TradingHqOverview() {
   const msg = h ? statusMessage(h) : null;
   const rangeLong = HQ_RANGES.find((r) => r.id === range)?.long ?? range;
   const modeWord = viewMode === "live" ? "live" : "paper";
+  const beforeResetIds = new Set((h?.line?.flows ?? []).filter((f) => f.beforeReset).map((f) => f.id));
+  const beforeResetInRange = h ? h.trades.filter((t) => beforeResetIds.has(t.id)).length : 0;
   const tickerRows = tickerAll ? ticker : collapsedTicker(ticker);
   const sel = selectedTrade && h ? h.trades.find((t) => t.id === selectedTrade) ?? null : null;
 
@@ -175,8 +203,12 @@ export function TradingHqOverview() {
           </div>
           <span className="thq-spacer" />
           <span className="muted thq-small">
-            {updatesPaused ? "❚❚ Frozen" : h?.status === "stale" ? "❚ Stale" : "● Updating"}
-            {h?.asOf && h.points.length > 0 ? ` · as of ${formatEt(Date.parse(h.asOf))}` : ""}
+            {updatesPaused ? "❚❚ Frozen" : liveInfo?.live ? "● Live" : h?.status === "stale" ? "❚ Stale" : "● Updating"}
+            {liveInfo?.live && liveInfo.updatedAt
+              ? ` · quote from ${formatEt(Date.parse(liveInfo.updatedAt))}`
+              : h?.asOf && h.points.length > 0
+                ? ` · as of ${formatEt(Date.parse(h.asOf))}`
+                : ""}
           </span>
           <button type="button" className="thq-txtbtn" aria-pressed={updatesPaused} onClick={() => setUpdatesPaused((v) => !v)}>
             {updatesPaused ? "Resume" : "Pause"}
@@ -214,6 +246,15 @@ export function TradingHqOverview() {
                   {chart.segments.map((d, i) => (
                     <path key={i} d={d} className="thq-line-balance" />
                   ))}
+                  {chart.reconstructedSegments.map((d, i) => (
+                    <path key={"r" + i} d={d} className="thq-line-balance thq-line-reconstructed" />
+                  ))}
+                  {chart.resetMarker ? (
+                    <g>
+                      <line x1={chart.resetMarker.x} x2={chart.resetMarker.x} y1={18} y2={cw.height - 28} className="thq-reset" />
+                      <text x={chart.resetMarker.x + 4} y={cw.height - 44} textAnchor="start" className="thq-axis">{chart.resetMarker.label}</text>
+                    </g>
+                  ) : null}
                   {chart.markers.map((m) =>
                     m.y == null ? null : (
                       <g key={m.tradeId} className={`thq-marker ${m.side}${selectedTrade === m.tradeId ? " is-selected" : ""}`} onClick={() => setSelectedTrade(m.tradeId)}>
@@ -226,6 +267,12 @@ export function TradingHqOverview() {
                       </g>
                     ),
                   )}
+                  {chart.lastPoint && chart.lastIsLive && !updatesPaused ? (
+                    <circle cx={chart.lastPoint.x} cy={chart.lastPoint.y} r={7} className="thq-live-halo" />
+                  ) : null}
+                  {chart.lastPoint ? (
+                    <circle cx={chart.lastPoint.x} cy={chart.lastPoint.y} r={3.5} className={chart.lastIsLive && !updatesPaused ? "thq-live-dot" : "thq-end-dot"} />
+                  ) : null}
                   {chart.lastPoint ? (
                     <text x={cw.width - cw.padRight + 4} y={chart.lastPoint.y + 4} className="thq-axis thq-last">{formatUsd(chart.lastPoint.value)}</text>
                   ) : null}
@@ -245,8 +292,20 @@ export function TradingHqOverview() {
                 </p>
               )}
             </div>
-            {h && chart && chart.hasLine && chart.markers.some((m) => m.y == null) ? (
-              <p className="muted thq-small">Some trades happened before the first balance snapshot and are not marked on the line.</p>
+            {h && chart && chart.hasLine && chart.markers.some((m) => m.y == null && !m.beforeReset) ? (
+              <p className="muted thq-small">Some trades have no balance point at their time and are not marked on the line.</p>
+            ) : null}
+            {h && liveInfo?.message ? (
+              <p className={liveInfo.quoteState === "stale" || liveInfo.quoteState === "missing" ? "thq-small warn" : "muted thq-small"} role="status">{liveInfo.message}</p>
+            ) : null}
+            {h && chart && chart.reconstructedSegments.length > 0 ? (
+              <p className="muted thq-small">Dashed: reconstructed from the paper reset, filled trades and market prices recorded or fetched for those times.</p>
+            ) : null}
+            {h?.line?.notes.map((n, i) => (
+              <p key={i} className="muted thq-small">{n}</p>
+            ))}
+            {h?.line && beforeResetInRange > 0 ? (
+              <p className="muted thq-small">{beforeResetInRange} trade{beforeResetInRange === 1 ? "" : "s"} in this range happened before the paper reset and belong to the earlier balance; they are listed in the ticker as before reset and not marked on the line.</p>
             ) : null}
             <div className="thq-graphbar">
               <div className="thq-seg" role="group" aria-label="Time range">
@@ -256,7 +315,7 @@ export function TradingHqOverview() {
                   </button>
                 ))}
               </div>
-              <span className="muted thq-small">▲ Buy · ▼ Sell</span>
+              <span className="muted thq-small">▲ Buy · ▼ Sell{h?.line?.reset ? " · ┊ Paper reset" : ""}</span>
             </div>
             {sel ? (
               <div className="thq-detail" role="region" aria-label="Selected trade">
@@ -264,7 +323,7 @@ export function TradingHqOverview() {
                   {sel.side === "buy" ? "▲ Buy" : "▼ Sell"} · {sel.botName ?? "Quant"} · {sel.symbol} · {formatEt(sel.ms)}
                 </strong>
                 <p className="thq-small" style={{ margin: "4px 0" }}>
-                  Shares {sel.quantity ?? "unknown"} · Price {sel.price == null ? "unknown" : formatUsd(sel.price)}
+                  Shares {sel.quantity == null ? "unknown" : formatQty(sel.quantity)} · Price {sel.price == null ? "unknown" : formatUsd(sel.price)}
                   {sel.side === "sell" ? ` · Realized ${formatSignedUsd(sel.realizedPnl)}` : ""}
                 </p>
                 <button type="button" className="thq-txtbtn" onClick={() => setSelectedTrade(null)}>Close</button>
