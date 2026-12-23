@@ -1,9 +1,9 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
-import { LegaciesClient } from "./legacies-client";
 
+/** Wall of Legacies lives under Marketplace in V3. */
 export default async function LegaciesPage() {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
-  return <LegaciesClient />;
+  redirect("/dashboard/marketplace");
 }

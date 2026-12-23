@@ -145,30 +145,36 @@ const rules: { name: string; reason: string; rule: Rule }[] = [
   {
     name: "DAILY_ORDER_CAP",
     reason: "Daily order limit reached",
-    rule: (_i, p, c) => ({
-      code: "DAILY_ORDER_CAP",
-      ok: c.ordersToday < p.maxDailyOrders,
-      detail: `${c.ordersToday}/${p.maxDailyOrders}`,
-    }),
+    rule: (i, p, c) =>
+      i.side === "buy"
+        ? {
+            code: "DAILY_ORDER_CAP",
+            ok: c.ordersToday < p.maxDailyOrders,
+            detail: `${c.ordersToday}/${p.maxDailyOrders}`,
+          }
+        : null,
   },
   {
     name: "MAX_DRAWDOWN",
     reason: "Max drawdown exceeded",
-    rule: (_i, p, c) => ({
-      code: "MAX_DRAWDOWN",
-      ok: c.currentDrawdownPct < p.maxDrawdownPct,
-      detail: `${c.currentDrawdownPct.toFixed(2)}% < ${p.maxDrawdownPct}%`,
-    }),
+    rule: (i, p, c) =>
+      i.side === "buy"
+        ? {
+            code: "MAX_DRAWDOWN",
+            ok: c.currentDrawdownPct < p.maxDrawdownPct,
+            detail: `${c.currentDrawdownPct.toFixed(2)}% < ${p.maxDrawdownPct}%`,
+          }
+        : null,
   },
   {
     name: "LOSS_LIMIT",
     reason: "Loss limit reached",
-    rule: (_i, _p, c) => {
-      if (!c.lossLimit || c.lossLimit.lossLimitUsd == null) return null;
+    rule: (i, _p, c) => {
+      if (i.side !== "buy" || !c.lossLimit || c.lossLimit.lossLimitUsd == null) return null;
       return {
         code: "LOSS_LIMIT",
         ok: c.lossLimit.pnlSinceBudgetStartUsd > -c.lossLimit.lossLimitUsd,
-        detail: `PnL $${c.lossLimit.pnlSinceBudgetStartUsd.toFixed(2)} vs limit -$${c.lossLimit.lossLimitUsd.toFixed(2)}`,
+        detail: `PnL ${c.lossLimit.pnlSinceBudgetStartUsd.toFixed(2)} vs limit -${c.lossLimit.lossLimitUsd.toFixed(2)}`,
       };
     },
   },

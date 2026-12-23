@@ -1,8 +1,15 @@
 import type { Prisma } from "@alphabot/db";
-import { agentVersionConfigSchema, strategyPresets } from "@alphabot/core-domain";
+import {
+  agentVersionConfigSchema,
+  equityPresets,
+  toUsEquityStrategyProfile,
+} from "@alphabot/core-domain";
 import { prisma } from "./prisma";
 import { createAgentWithVersion, publishAgentVersion } from "./agents";
-import { startBotForAgent, stopBotForAgent } from "./concurrent-bots";
+import { pauseBotForAgent, startBotForAgent } from "./concurrent-bots";
+import { evaluateBoardImmediateApply } from "./committee-policy";
+
+export { evaluateBoardImmediateApply } from "./committee-policy";
 
 export const HR_ACTIONS = ["hire", "modify", "fire"] as const;
 export type HrAction = (typeof HR_ACTIONS)[number];
@@ -78,7 +85,7 @@ export function serializeTradingDecision(d: {
 
 /** Pending Fire/Modify proposals pause the quant until President clears or rejects. */
 export async function pauseAgentForPendingHr(workspaceId: string, agentId: string, userId: string) {
-  await stopBotForAgent({ workspaceId, agentId, userId });
+  await pauseBotForAgent({ workspaceId, agentId, userId });
 }
 
 /** Runtime gate: open Fire/Modify proposals block Start until President resolves. */
@@ -117,13 +124,14 @@ export async function executeHrProposal(input: {
 
   if (proposal.action === "hire") {
     const rawConfig = payload.config ?? {
-      ...strategyPresets.conservative,
+      ...equityPresets.conservative,
       name: payload.displayName?.trim() || "Basic strategy",
     };
     const config = agentVersionConfigSchema.safeParse(rawConfig);
     if (!config.success) {
       return { ok: false, error: "Hire proposal missing valid config", status: 400 };
     }
+    const equityConfig = toUsEquityStrategyProfile(config.data);
     const hirePayload = payload as {
       hitRate?: number;
       decisionCount?: number;
@@ -138,13 +146,13 @@ export async function executeHrProposal(input: {
       });
       if (!gate.ok) return { ok: false, error: gate.error, status: 403 };
     }
-    const name = payload.displayName?.trim() || config.data.name || "Board hire";
+    const name = payload.displayName?.trim() || equityConfig.name || "Board hire";
     const created = await createAgentWithVersion({
       workspaceId: input.workspaceId,
       userId: input.userId,
       displayName: name,
       origin: "preset",
-      config: config.data,
+      config: equityConfig,
       changeSummary: payload.changeSummary ?? "Hired via Steering Committee (President cleared)",
       activate: true,
       createdBy: "system",
@@ -304,7 +312,10 @@ export async function applyTradingDecision(input: {
   workspaceId: string;
   userId: string;
   decisionId: string;
+  /** Defaults to "board" (only pause and strict reduce_notional allowed). Risk-adding actions require "owner". */
+  actor?: "board" | "owner";
 }): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
+  const actor = input.actor ?? "board";
   const decision = await prisma.committeeTradingDecision.findFirst({
     where: { id: input.decisionId, workspaceId: input.workspaceId },
   });
@@ -316,12 +327,19 @@ export async function applyTradingDecision(input: {
   const payload = (decision.payloadJson ?? {}) as { maxNotionalUsd?: number };
 
   if (decision.kind === "pause" && decision.agentId) {
-    await stopBotForAgent({
+    await pauseBotForAgent({
       workspaceId: input.workspaceId,
       agentId: decision.agentId,
       userId: input.userId,
     });
   } else if (decision.kind === "resume" && decision.agentId) {
+    if (actor !== "owner") {
+      return {
+        ok: false,
+        error: "Resume adds risk and requires owner approval; decision remains pending.",
+        status: 403,
+      };
+    }
     const blocking = await findBlockingHrProposal(input.workspaceId, decision.agentId);
     if (blocking) {
       return {
@@ -345,18 +363,27 @@ export async function applyTradingDecision(input: {
     });
     if (!agent?.activeVersion) return { ok: false, error: "Agent has no active version", status: 409 };
     const config = agentVersionConfigSchema.parse(agent.activeVersion.configJson);
-    const nextNotional =
-      typeof payload.maxNotionalUsd === "number" && payload.maxNotionalUsd > 0
-        ? payload.maxNotionalUsd
-        : Math.max(100, Math.floor(config.maxNotionalUsd * 0.5));
+    const gate = evaluateBoardImmediateApply({
+      kind: "reduce_notional",
+      currentMaxNotionalUsd: config.maxNotionalUsd,
+      requestedMaxNotionalUsd: payload.maxNotionalUsd ?? null,
+    });
+    if (!gate.allowed || gate.nextNotionalUsd == null) {
+      return { ok: false, error: gate.allowed ? "Invalid reduction" : gate.reason, status: 403 };
+    }
     await publishAgentVersion({
       workspaceId: input.workspaceId,
       userId: input.userId,
       agentId: agent.id,
-      config: { ...config, maxNotionalUsd: nextNotional },
-      changeSummary: `Board trading decision: reduce notional to $${nextNotional}`,
+      config: { ...config, maxNotionalUsd: gate.nextNotionalUsd },
+      changeSummary: `Board trading decision: reduce notional to ${gate.nextNotionalUsd}`,
       activate: true,
     });
+  } else if (actor !== "owner") {
+    const gate = evaluateBoardImmediateApply({ kind: decision.kind });
+    if (!gate.allowed) {
+      return { ok: false, error: gate.reason, status: 403 };
+    }
   }
   // kind === "note" — record only
 

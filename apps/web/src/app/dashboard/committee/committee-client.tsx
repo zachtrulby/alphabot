@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errText } from "@/lib/api-client";
-import { DashboardNav } from "../dashboard-nav";
-import { ViewToggle } from "../components/view-toggle";
+import { TradingHqFrame } from "../trading-hq/trading-hq-frame";
+import { BoardroomStage } from "../trading-hq/boardroom-stage";
 import { Coachmark } from "../components/coachmark";
 import { COACH_KEYS } from "@/lib/coachmarks";
 import { EscalationQueue, type QueueItem } from "./components/escalation-queue";
@@ -232,38 +232,34 @@ export function CommitteeClient() {
 
   if (disabled) {
     return (
-      <main className="ag-shell cm-shell">
+      <TradingHqFrame><main className="ag-shell cm-shell">
         <h1 style={{ marginTop: 0 }}>Boardroom</h1>
         <p className="muted">{msg}</p>
-        <DashboardNav />
-      </main>
+      </main></TradingHqFrame>
     );
   }
 
   const reports = data?.boardReports ?? [];
 
   return (
-    <main className="ag-shell cm-shell">
+    <TradingHqFrame><main className="ag-shell cm-shell">
+      <BoardroomStage />
+      <details className="thq-details">
+      <summary>Board queues, reports and roster actions</summary>
       <div className="row" style={{ justifyContent: "space-between", marginBottom: "0.65rem" }}>
         <div>
-          <p className="ag-kicker">Alphabot · boardroom</p>
+          <p className="ag-kicker">Event-Driven Risk Policy & Governance</p>
           <h1 style={{ margin: "0.2rem 0 0", fontSize: "1.75rem", letterSpacing: "-0.02em" }}>
             Boardroom
           </h1>
           <p className="muted" style={{ margin: "0.35rem 0 0", maxWidth: "40rem" }}>
-            President: You · Trading evals are board-owned · HR Hire/Modify/Fire await your clear
+            CRO guardrails, live-preflight graduation sign-off, and milestone votes. You are Managing
+            Partner & Chief Risk Officer.
           </p>
-        </div>
-        <div className="row" style={{ gap: "0.5rem", alignItems: "flex-start", flexWrap: "wrap" }}>
-          <ViewToggle />
-          <DashboardNav includeHome={false} hideFloorBoardroom />
         </div>
       </div>
 
       <div className="row" style={{ marginBottom: "1rem", gap: "0.5rem", flexWrap: "wrap" }}>
-        <Link className="btn btn-ghost" href="/dashboard/campus">
-          ← Campus
-        </Link>
         <Link className="btn btn-ghost" href="/dashboard/floor">
           ← Floor
         </Link>
@@ -277,11 +273,15 @@ export function CommitteeClient() {
         >
           {showResolved ? "Show open only" : "Include resolved"}
         </button>
-        <span className="muted" style={{ fontSize: "0.85rem", alignSelf: "center" }}>
-          {data
-            ? `${data.pendingHrCount} HR pending · ${data.openTradingCount} trading open`
-            : "Loading…"}
-        </span>
+        {data && (data.pendingHrCount > 0 || data.openTradingCount > 0) ? (
+          <span className="dash-nav-badge" style={{ alignSelf: "center" }}>
+            {(data.pendingHrCount ?? 0) + (data.openTradingCount ?? 0)} Decisions Ready
+          </span>
+        ) : (
+          <span className="muted" style={{ fontSize: "0.85rem", alignSelf: "center" }}>
+            No decisions waiting — Day-1 desks stay on paper soak until live-preflight is green.
+          </span>
+        )}
       </div>
 
       {msg ? <p className="muted">{msg}</p> : null}
@@ -355,6 +355,7 @@ export function CommitteeClient() {
           onProposeTrading={(id, name, kind) => void proposeTrading(id, name, kind)}
         />
       </div>
-    </main>
+      </details>
+    </main></TradingHqFrame>
   );
 }

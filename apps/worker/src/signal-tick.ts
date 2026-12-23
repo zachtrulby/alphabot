@@ -17,10 +17,63 @@ import type { Queue } from "bullmq";
 import { CardChain, json } from "./lib/cards.js";
 import { getActiveBroker, getMarketData } from "./lib/connections.js";
 import { emitHqEvent, hqSourceFromBotMode } from "./lib/hq-events.js";
-import { agentPaperPnlUsd, buildPolicyContext, loadLiveState, type LiveState } from "./lib/state.js";
+import { BLOCKING_ORDER_STATUSES, agentPaperPnlUsd, buildPolicyContext, loadLiveState, type LiveState } from "./lib/state.js";
 import { MAX_QUOTE_AGE_MS, MAX_SPREAD_BPS, getQuote, type SignalMeta } from "./execution.js";
 
+export const STALE_PENDING_INTENT_MS = Number(process.env.STALE_PENDING_INTENT_MS ?? 5 * 60_000);
+
 export type SignalTickInput = { workspaceId: string; botInstanceId?: string | null; symbol?: string | null };
+
+/**
+ * Safely recover stale "pending" OrderIntents for a symbol so a lost queue job never blocks a quant forever.
+ * - If a BrokerOrder exists for the intent, promote the intent to "working" (reconcile owns it).
+ * - If NO BrokerOrder exists, atomically expire the intent; any late queued job sees status="expired" and skips.
+ */
+export async function recoverStalePendingIntents(
+  prisma: PrismaClient,
+  workspaceId: string,
+  userId: string,
+  symbol: string,
+  staleMs = STALE_PENDING_INTENT_MS,
+): Promise<{ expired: number; promoted: number }> {
+  const cutoff = new Date(Date.now() - staleMs);
+  const staleRows = await prisma.orderIntent.findMany({
+    where: { workspaceId, symbol, status: "pending", createdAt: { lte: cutoff } },
+    orderBy: { createdAt: "asc" },
+  });
+  let expired = 0;
+  let promoted = 0;
+  for (const row of staleRows) {
+    const existingBo = await prisma.brokerOrder.findFirst({
+      where: { orderIntentId: row.id },
+      select: { id: true },
+    });
+    if (existingBo) {
+      const res = await prisma.orderIntent.updateMany({
+        where: { id: row.id, status: "pending" },
+        data: { status: "working" },
+      });
+      if (res.count > 0) promoted++;
+      continue;
+    }
+    const res = await prisma.orderIntent.updateMany({
+      where: { id: row.id, status: "pending", brokerOrders: { none: {} } },
+      data: { status: "expired", policyReason: "STALE_PENDING_INTENT" },
+    });
+    if (res.count > 0) {
+      expired++;
+      await prisma.auditEvent.create({
+        data: {
+          userId,
+          action: "stale_pending_intent_expired",
+          metaJson: json({ orderIntentId: row.id, symbol, ageMs: Date.now() - row.createdAt.getTime() }),
+        },
+      });
+    }
+  }
+  return { expired, promoted };
+}
+
 
 /** Resolve lookback windows for `computeSignal`, with backwards-compatible defaults. */
 export function signalWindowsFromProfile(profile: { window1h?: number; window24h?: number }): {
@@ -60,6 +113,15 @@ export async function processSignalTick(prisma: PrismaClient, executionQueue: Qu
   } else if (boundBot?.agentVersionId) {
     const ver = await prisma.agentVersion.findUnique({ where: { id: boundBot.agentVersionId } });
     if (ver) agentRef = { agentId: ver.agentId, agentVersionId: ver.id };
+  } else if (boundBot?.agentId) {
+    // Bot bound to an agent without version id — resolve active version.
+    const agent = await prisma.agent.findFirst({
+      where: { id: boundBot.agentId, workspaceId: ws.id, archivedAt: null },
+      select: { id: true, activeVersionId: true },
+    });
+    if (agent?.activeVersionId) {
+      agentRef = { agentId: agent.id, agentVersionId: agent.activeVersionId };
+    }
   } else if (profileRow) {
     agentRef = await ensureAgentForProfile(prisma, ws.id, profileRow.id);
   } else {
@@ -67,53 +129,83 @@ export async function processSignalTick(prisma: PrismaClient, executionQueue: Qu
     agentRef = profileRow ? await resolveActiveAgent(prisma, ws.id) : null;
   }
 
-  const botInstanceId = await ensureBotInstance(prisma, ws.id, boundBot?.id ?? input.botInstanceId ?? null, agentRef);
-
-  // Paper drawdown floor: trading autonomy — pause without President when agent bleed clears the floor.
-  if (mode === "paper" && agentRef?.agentId) {
-    const paperPnl = await agentPaperPnlUsd(prisma, ws.id, agentRef.agentId);
-    if (paperPnl <= -PAPER_AGENT_PAUSE_LOSS_USD) {
-      await prisma.botInstance.update({
-        where: { id: botInstanceId },
-        data: { status: "stopped", agentId: agentRef.agentId },
-      });
-      const openPause = await prisma.committeeTradingDecision.findFirst({
-        where: {
-          workspaceId: ws.id,
-          agentId: agentRef.agentId,
-          kind: "pause",
-          status: { in: ["open", "applied"] },
-          createdAt: { gte: new Date(Date.now() - 86_400_000) },
-        },
-      });
-      if (!openPause) {
-        await prisma.committeeTradingDecision.create({
-          data: {
-            workspaceId: ws.id,
-            kind: "pause",
-            status: "applied",
-            agentId: agentRef.agentId,
-            summary: `Auto-pause — paper P/L $${paperPnl.toFixed(2)} ≤ −$${PAPER_AGENT_PAUSE_LOSS_USD}`,
-            detail:
-              "Ticker House risk floor: paper drawdown breached the agent pause threshold. Board trading autonomy applied pause (HR unchanged). Rehire/resume only after review; Live still requires readiness + President path for HR.",
-            payloadJson: { paperPnlUsd: paperPnl, pauseLossUsd: PAPER_AGENT_PAUSE_LOSS_USD, auto: true },
-            createdBy: "board",
-            appliedAt: new Date(),
-          },
+  // Hired quants may have agentId/agentVersionId set while strategyProfileId is null —
+  // recover the profile (or version config) so ticks don't silently skip with no_profile.
+  let profileConfigJson: unknown = profileRow?.configJson ?? null;
+  if (!profileConfigJson && agentRef) {
+    const linked = await prisma.strategyProfile.findFirst({
+      where: { workspaceId: ws.id, agentId: agentRef.agentId },
+    });
+    if (linked) {
+      profileRow = linked;
+      profileConfigJson = linked.configJson;
+      if (boundBot && !boundBot.strategyProfileId) {
+        await prisma.botInstance.update({
+          where: { id: boundBot.id },
+          data: { strategyProfileId: linked.id, agentVersionId: agentRef.agentVersionId },
         });
       }
-      await prisma.auditEvent.create({
-        data: {
-          userId: ws.userId,
-          action: "paper_drawdown_auto_pause",
-          metaJson: { agentId: agentRef.agentId, paperPnlUsd: paperPnl, botInstanceId },
-        },
-      });
-      return { paused: "paper_drawdown", paperPnlUsd: paperPnl };
+    } else if (agentRef.agentVersionId) {
+      const ver = await prisma.agentVersion.findUnique({ where: { id: agentRef.agentVersionId } });
+      if (ver) profileConfigJson = ver.configJson;
     }
   }
 
-  if (!profileRow) {
+  // Re-check bound bot state: fully stopped bots never tick (even if a stale job was queued).
+  if (boundBot?.status === "stopped") {
+    return { skipped: "stopped" };
+  }
+
+  const botInstanceId = await ensureBotInstance(prisma, ws.id, boundBot?.id ?? input.botInstanceId ?? null, agentRef);
+  let botPaused = boundBot?.status === "paused";
+
+  // Paper drawdown floor: trading autonomy — pause (exit-only) without President when agent bleed clears the floor.
+  if (mode === "paper" && agentRef?.agentId) {
+    const paperPnl = await agentPaperPnlUsd(prisma, ws.id, agentRef.agentId);
+    if (paperPnl <= -PAPER_AGENT_PAUSE_LOSS_USD) {
+      botPaused = true;
+      if (boundBot?.status !== "paused") {
+        await prisma.botInstance.update({
+          where: { id: botInstanceId },
+          data: { status: "paused", agentId: agentRef.agentId },
+        });
+        const openPause = await prisma.committeeTradingDecision.findFirst({
+          where: {
+            workspaceId: ws.id,
+            agentId: agentRef.agentId,
+            kind: "pause",
+            status: { in: ["open", "applied"] },
+            createdAt: { gte: new Date(Date.now() - 86_400_000) },
+          },
+        });
+        if (!openPause) {
+          await prisma.committeeTradingDecision.create({
+            data: {
+              workspaceId: ws.id,
+              kind: "pause",
+              status: "applied",
+              agentId: agentRef.agentId,
+              summary: `Auto-pause — paper P/L ${paperPnl.toFixed(2)} ≤ −${PAPER_AGENT_PAUSE_LOSS_USD}`,
+              detail:
+                "Ticker House risk floor: paper drawdown breached the agent pause threshold. Board trading autonomy applied exit-only pause (new buys blocked; held shares still monitored for exits; HR unchanged).",
+              payloadJson: { paperPnlUsd: paperPnl, pauseLossUsd: PAPER_AGENT_PAUSE_LOSS_USD, auto: true },
+              createdBy: "board",
+              appliedAt: new Date(),
+            },
+          });
+        }
+        await prisma.auditEvent.create({
+          data: {
+            userId: ws.userId,
+            action: "paper_drawdown_auto_pause",
+            metaJson: { agentId: agentRef.agentId, paperPnlUsd: paperPnl, botInstanceId },
+          },
+        });
+      }
+    }
+  }
+
+  if (!profileConfigJson) {
     const chain = await CardChain.start(prisma, {
       workspaceId: ws.id,
       botInstanceId,
@@ -125,7 +217,7 @@ export async function processSignalTick(prisma: PrismaClient, executionQueue: Qu
     await chain.finish("rejected");
     return { skipped: "no_profile" };
   }
-  const profile = strategyProfileSchema.parse(profileRow.configJson);
+  const profile = strategyProfileSchema.parse(profileConfigJson);
   const usesBroker = isLiveMode(mode) || mode === "live_shadow";
   const active = usesBroker ? await getActiveBroker(prisma, ws.id) : null;
   const md = await getMarketData(prisma, ws.id, { broker: active?.broker, allowMock: !usesBroker });
@@ -148,6 +240,7 @@ export async function processSignalTick(prisma: PrismaClient, executionQueue: Qu
         ws,
         killSwitch: user?.killSwitch ?? false,
         botInstanceId,
+        botPaused,
         profile,
         agentId: agentRef?.agentId ?? null,
         agentVersionId: agentRef?.agentVersionId ?? null,
@@ -170,6 +263,7 @@ async function tickSymbol(
     ws: NonNullable<Awaited<ReturnType<PrismaClient["workspace"]["findUnique"]>>>;
     killSwitch: boolean;
     botInstanceId: string;
+    botPaused: boolean;
     profile: StrategyProfile;
     agentId: string | null;
     agentVersionId: string | null;
@@ -203,6 +297,8 @@ async function tickSymbol(
     await chain.finish("rejected");
     return { symbol, action: "none", reason: title };
   };
+
+  await recoverStalePendingIntents(prisma, ws.id, ws.userId, symbol);
 
   if (!md) return stop("No market data", "Connect a market-data feed (Alpaca, Tiingo or Finnhub) in the Webull setup wizard.");
   if (c.liveError) return stop("Broker unavailable", c.liveError);
@@ -338,13 +434,93 @@ async function tickSymbol(
     return { symbol, action: "hold", reason: sig.reason };
   }
 
+  // Paused bots never open new buys; held shares remain monitored and sells/exits proceed.
+  if (c.botPaused && sig.action === "buy") {
+    await chain.add(
+      "PolicyDecision",
+      "Bot paused: new buy skipped",
+      `Quant is paused (exit-only). New buy for ${symbol} skipped; held positions remain monitored for exits.`,
+      json({ code: "BOT_PAUSED", symbol, side: "buy" }),
+    );
+    await chain.finish("completed");
+    return { symbol, action: "skip_paused", reason: "bot paused (exits only)" };
+  }
+
+  // Block duplicates if any broker order for this symbol is open or needs manual attention.
+  const blockingBrokerOrder = await prisma.brokerOrder.findFirst({
+    where: { workspaceId: ws.id, symbol, status: { in: BLOCKING_ORDER_STATUSES } },
+  });
+  if (blockingBrokerOrder) {
+    const isAttention = blockingBrokerOrder.status === "needs_attention";
+    await chain.add(
+      "PolicyDecision",
+      isAttention ? "Order needs attention" : "Already working a broker order",
+      isAttention
+        ? `Broker order ${blockingBrokerOrder.id} for ${symbol} needs attention; blocking new orders to prevent duplicates.`
+        : `Broker order ${blockingBrokerOrder.id} for ${symbol} is still ${blockingBrokerOrder.status}.`,
+      json({ brokerOrderId: blockingBrokerOrder.id, status: blockingBrokerOrder.status }),
+    );
+    await chain.finish("completed");
+    return { symbol, action: "skip_open", reason: isAttention ? "order needs attention" : "open broker order" };
+  }
+
   const open = await prisma.orderIntent.findFirst({
-    where: { workspaceId: ws.id, symbol, status: { in: ["pending", "working"] } },
+    where: { workspaceId: ws.id, symbol, status: { in: ["pending", "working", "needs_attention"] } },
+    orderBy: { createdAt: "asc" },
   });
   if (open) {
-    await chain.add("PolicyDecision", "Already working an order", `Intent ${open.id} for ${symbol} is still open.`, json({ openIntentId: open.id }));
-    await chain.finish("completed");
-    return { symbol, action: "skip_open", reason: "open intent" };
+    const isStalePending =
+      open.status === "pending" && Date.now() - open.createdAt.getTime() >= STALE_PENDING_INTENT_MS;
+    if (isStalePending) {
+      const existingBrokerOrder = await prisma.brokerOrder.findFirst({
+        where: { orderIntentId: open.id },
+        select: { id: true },
+      });
+      if (existingBrokerOrder) {
+        // Execution already created a BrokerOrder (e.g. crashed before updating intent status); let reconcile own it.
+        await prisma.orderIntent.updateMany({
+          where: { id: open.id, status: "pending" },
+          data: { status: "working" },
+        });
+        await chain.add(
+          "PolicyDecision",
+          "Recovered working order",
+          `Intent ${open.id} for ${symbol} already has broker order ${existingBrokerOrder.id}; skipping new intent.`,
+          json({ openIntentId: open.id, brokerOrderId: existingBrokerOrder.id }),
+        );
+        await chain.finish("completed");
+        return { symbol, action: "skip_open", reason: "open broker order" };
+      }
+      // Safe recovery: no BrokerOrder exists, so atomically expiring prevents a late queued job from ever running it.
+      const expired = await prisma.orderIntent.updateMany({
+        where: { id: open.id, status: "pending", brokerOrders: { none: {} } },
+        data: { status: "expired", policyReason: "STALE_PENDING_INTENT" },
+      });
+      if (expired.count > 0) {
+        await prisma.auditEvent.create({
+          data: {
+            userId: ws.userId,
+            action: "stale_pending_intent_expired",
+            metaJson: json({ orderIntentId: open.id, symbol, ageMs: Date.now() - open.createdAt.getTime() }),
+          },
+        });
+      } else {
+        await chain.add("PolicyDecision", "Already working an order", `Intent ${open.id} for ${symbol} is still open.`, json({ openIntentId: open.id }));
+        await chain.finish("completed");
+        return { symbol, action: "skip_open", reason: "open intent" };
+      }
+    } else {
+      await chain.add(
+        "PolicyDecision",
+        open.status === "needs_attention" ? "Order needs attention" : "Already working an order",
+        open.status === "needs_attention"
+          ? `Intent ${open.id} for ${symbol} needs attention; blocking new orders to prevent duplicates.`
+          : `Intent ${open.id} for ${symbol} is still ${open.status}.`,
+        json({ openIntentId: open.id, status: open.status }),
+      );
+      await chain.finish("completed");
+      return { symbol, action: "skip_open", reason: open.status === "needs_attention" ? "order needs attention" : "open intent" };
+    }
   }
 
   // 5. Pre-trade policy with the intended notional (execution re-checks against fresh broker state)
@@ -482,7 +658,7 @@ async function tickSymbol(
       status: "pending",
       urgency: sig.urgency,
       botRunId: chain.runId,
-      sizingJson: json({ signal }),
+      sizingJson: json({ signal, mode }),
     },
   });
   emitHqEvent(prisma, {

@@ -1,10 +1,9 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
-import { CampusClient } from "./campus-client";
 
-/** Phase 6: kitschy Campus HQ map — authenticated home front door. */
+/** V2 Campus map → V3 Floor (deep links preserved via redirect). */
 export default async function CampusPage() {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
-  return <CampusClient />;
+  redirect("/dashboard/floor");
 }

@@ -4,6 +4,7 @@ import { getWorkspaceForUser } from "@/lib/workspace";
 import { isGamifiedAgentsEnabled } from "@/lib/agents";
 import { metricModeSchema } from "@alphabot/core-domain";
 import { isLedgerOutcome } from "@/lib/outcomes";
+import { TapeSendTracker, tapePnlPct } from "@/lib/trade-tape";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,7 +31,7 @@ export async function GET(req: Request, ctx: Ctx) {
 
   const encoder = new TextEncoder();
   let closed = false;
-  let lastSig = "";
+  const tracker = new TapeSendTracker();
   let timer: ReturnType<typeof setInterval> | null = null;
 
   const stream = new ReadableStream({
@@ -58,11 +59,10 @@ export async function GET(req: Request, ctx: Ctx) {
             .slice(0, 40);
           // Include pnl so standing MTM upserts refresh the tape without a new row id.
           const sig = rows.map((r) => `${r.id}:${r.pnlUsd}:${r.resolvedAt.toISOString()}`).join("|");
-          if (sig === lastSig) {
+          if (!tracker.shouldSend(sig)) {
             controller.enqueue(encoder.encode(`: ping\n\n`));
             return;
           }
-          lastSig = sig;
           send("tape", {
             outcomes: rows.map((o) => ({
               id: o.id,
@@ -75,6 +75,7 @@ export async function GET(req: Request, ctx: Ctx) {
               hit: o.hit,
               pnlUsd: Number(o.pnlUsd),
               notionalUsd: Number(o.notionalUsd),
+              pnlPct: tapePnlPct(Number(o.pnlUsd), Number(o.notionalUsd)),
               orderIntentId: o.orderIntentId,
               brokerOrderId: o.brokerOrderId,
               botRunId: o.botRunId,

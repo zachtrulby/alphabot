@@ -65,3 +65,18 @@ export function usEquityMarketClock(now = clockNow()): MarketClock {
     calendarKnown: year >= 2026 && year <= 2027,
   };
 }
+
+/**
+ * Start of the US Eastern calendar day (00:00:00.000 America/New_York) as a UTC Date.
+ * DST-safe across EST (UTC-5) and EDT (UTC-4).
+ */
+export function easternDayStart(now = clockNow()): Date {
+  const { date } = easternParts(now);
+  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
+  for (const offsetHours of [4, 5]) {
+    const candidate = new Date(Date.UTC(y, m - 1, d, offsetHours, 0, 0, 0));
+    const p = easternParts(candidate);
+    if (p.date === date && p.minutes === 0) return candidate;
+  }
+  return new Date(Date.UTC(y, m - 1, d, 5, 0, 0, 0));
+}

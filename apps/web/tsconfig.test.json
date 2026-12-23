@@ -15,6 +15,20 @@
     "src/lib/quant-avatar.ts",
     "src/lib/marketplace-catalog.ts",
     "src/lib/marketplace-listings.ts",
+    "src/lib/marketplace-entitlements.ts",
+    "src/lib/marketplace-sandbox.ts",
+    "src/lib/marketplace-impact.ts",
+    "src/lib/day1-onboarding.ts",
+    "src/lib/path-to-first-live-trade.ts",
+    "src/lib/provenance-audit-stamp.ts",
+    "src/lib/live-readiness-ui.ts",
+    "src/lib/floor-live-scan.ts",
+    "src/lib/chart-bars.ts",
+    "src/lib/trade-tape.ts",
+    "src/lib/balance-history.ts",
+    "src/lib/hq-balance-view.ts",
+    "src/lib/office-candidates-config.ts",
+    "src/lib/committee-policy.ts",
     "test/**/*"
   ]
 }

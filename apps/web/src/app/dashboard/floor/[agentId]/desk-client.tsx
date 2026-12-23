@@ -13,9 +13,8 @@ import {
   workspaceLane,
 } from "@/lib/gamified-agents";
 import { AgentEditorSheet } from "../../gamified/agent-editor-sheet";
-import { DashboardNav } from "../../dashboard-nav";
+import { TradingHqFrame } from "../../trading-hq/trading-hq-frame";
 import { Coachmark } from "../../components/coachmark";
-import { ViewToggle } from "../../components/view-toggle";
 import { COACH_KEYS } from "@/lib/coachmarks";
 import { DecisionStrip } from "../components/decision-strip";
 import { PnlHeader } from "../components/pnl-header";
@@ -23,7 +22,9 @@ import { ProgressionPanel } from "../components/progression-panel";
 import { PriceChart, type ChartBar, type ChartMarker } from "../components/price-chart";
 import { TradeTape, type TapeOutcome } from "../components/trade-tape";
 import { QuantAvatar } from "../../components/quant-avatar";
+import { LoadoutBadges } from "../../components/loadout-badges";
 import type { AgentProgression } from "@/lib/progression";
+import { useMarketplaceSandbox } from "@/lib/use-marketplace-sandbox";
 
 type AgentDetail = AgentSummary & {
   archivedAt?: string | null;
@@ -42,6 +43,7 @@ type PnlSummary = {
 
 export function DeskClient({ agentId }: { agentId: string }) {
   const router = useRouter();
+  const { badgesFor } = useMarketplaceSandbox();
   const [agent, setAgent] = useState<AgentDetail | null>(null);
   const [mode, setMode] = useState<MetricMode>("paper");
   const [modeReady, setModeReady] = useState(false);
@@ -49,7 +51,9 @@ export function DeskClient({ agentId }: { agentId: string }) {
   const [pnl, setPnl] = useState<PnlSummary | null>(null);
   const [bars, setBars] = useState<ChartBar[]>([]);
   const [markers, setMarkers] = useState<ChartMarker[]>([]);
-  const [chartSeeded, setChartSeeded] = useState(false);
+  const [chartStatus, setChartStatus] = useState<string | null>(null);
+  const [chartReason, setChartReason] = useState<string | null>(null);
+  const [chartSource, setChartSource] = useState<string | null>(null);
   const [chartLoading, setChartLoading] = useState(false);
   const [symbol, setSymbol] = useState<string>("");
   const [timeframe, setTimeframe] = useState<string>("1h");
@@ -121,7 +125,7 @@ export function DeskClient({ agentId }: { agentId: string }) {
     setChartLoading(true);
     const tf = timeframe || "1h";
     const [ohlcv, marks] = await Promise.all([
-      api<{ bars: ChartBar[]; seeded?: boolean }>(
+      api<{ bars: ChartBar[]; status?: string; reason?: string | null; source?: string | null }>(
         `/api/v1/agents/${agentId}/ohlcv?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(tf)}&limit=120`,
       ),
       api<{ markers: ChartMarker[] }>(
@@ -130,7 +134,15 @@ export function DeskClient({ agentId }: { agentId: string }) {
     ]);
     if (ohlcv.ok) {
       setBars(ohlcv.body.bars ?? []);
-      setChartSeeded(Boolean(ohlcv.body.seeded));
+      setChartStatus(ohlcv.body.status ?? (ohlcv.body.bars?.length ? "ok" : "empty"));
+      setChartReason(ohlcv.body.reason ?? null);
+      setChartSource(ohlcv.body.source ?? null);
+    } else {
+      // Do not keep showing old bars when the chart source fails.
+      setBars([]);
+      setChartStatus("unavailable");
+      setChartReason("Real price data is unavailable right now.");
+      setChartSource(null);
     }
     if (marks.ok) setMarkers(marks.body.markers ?? []);
     setChartLoading(false);
@@ -225,23 +237,23 @@ export function DeskClient({ agentId }: { agentId: string }) {
 
   if (!agent && !msg) {
     return (
-      <main className="ag-shell">
+      <TradingHqFrame><main className="ag-shell">
         <p className="muted">Loading desk…</p>
-      </main>
+      </main></TradingHqFrame>
     );
   }
 
   if (!agent) {
     return (
-      <main className="ag-shell">
+      <TradingHqFrame><main className="ag-shell">
         <p className="bad">{msg ?? "Not found"}</p>
         <Link href="/dashboard/floor">← Floor</Link>
-      </main>
+      </main></TradingHqFrame>
     );
   }
 
   return (
-    <main className="ag-shell desk-shell">
+    <TradingHqFrame><main className="ag-shell desk-shell">
       <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
         <div>
           <Link href="/dashboard/floor" className="muted" style={{ fontSize: "0.85rem" }}>
@@ -282,12 +294,13 @@ export function DeskClient({ agentId }: { agentId: string }) {
                   Marketplace
                 </Link>
               </p>
+              <div style={{ marginTop: "0.35rem" }}>
+                <LoadoutBadges badges={badgesFor(agent.id)} />
+              </div>
             </div>
           </div>
         </div>
         <div className="row" style={{ gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
-          <ViewToggle />
-          <DashboardNav includeHome={false} hideFloorBoardroom />
           <button
             className="btn"
             type="button"
@@ -308,7 +321,7 @@ export function DeskClient({ agentId }: { agentId: string }) {
             Fire
           </button>
           <Link className="btn btn-ghost" href={`/dashboard/mind-map?agentId=${agent.id}`}>
-            Why (decision chain)
+            Execution Trace
           </Link>
         </div>
       </div>
@@ -343,6 +356,7 @@ export function DeskClient({ agentId }: { agentId: string }) {
           progression={progression}
           loading={progressionLoading}
           agentId={agent.id}
+          loadoutBadges={badgesFor(agent.id)}
         />
       </div>
 
@@ -376,7 +390,9 @@ export function DeskClient({ agentId }: { agentId: string }) {
           markers={chartMarkers}
           symbol={symbol || "—"}
           timeframe={timeframe}
-          seeded={chartSeeded}
+          status={chartStatus}
+          reason={chartReason}
+          source={chartSource}
           loading={chartLoading}
         />
         <TradeTape agentId={agentId} mode={mode} initial={outcomes} />
@@ -406,6 +422,6 @@ export function DeskClient({ agentId }: { agentId: string }) {
           void refreshChart();
         }}
       />
-    </main>
+    </main></TradingHqFrame>
   );
 }

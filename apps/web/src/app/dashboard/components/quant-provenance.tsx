@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { formatHitRate, formatUsd } from "@/lib/gamified-agents";
 import type { QuantProvenanceDossier } from "@/lib/marketplace-listings";
+import type { LoadoutBadge } from "@/lib/marketplace-sandbox";
+import { LoadoutBadges } from "./loadout-badges";
 import { QuantAvatar } from "./quant-avatar";
 
 const BADGE_SHORT: Record<string, string> = {
@@ -19,10 +21,12 @@ type Props = {
   /** Compact card vs expanded marketplace panel. */
   dense?: boolean;
   showDeskLink?: boolean;
+  /** Demo sandbox loadout pills (Floor Chief catalog). */
+  loadoutBadges?: LoadoutBadge[];
 };
 
 /** Legacy / high-success provenance dossier — verified ledger facts + valuation cues. */
-export function QuantProvenance({ dossier, dense, showDeskLink }: Props) {
+export function QuantProvenance({ dossier, dense, showDeskLink, loadoutBadges }: Props) {
   const v = dossier.valuation;
   return (
     <article
@@ -66,6 +70,11 @@ export function QuantProvenance({ dossier, dense, showDeskLink }: Props) {
                 ? ` · best ${dossier.streaks.bestWinStreak}W`
                 : ""}
           </p>
+          {loadoutBadges && loadoutBadges.length > 0 ? (
+            <div style={{ marginTop: "0.35rem" }}>
+              <LoadoutBadges badges={loadoutBadges} dense={dense} />
+            </div>
+          ) : null}
         </div>
       </div>
 

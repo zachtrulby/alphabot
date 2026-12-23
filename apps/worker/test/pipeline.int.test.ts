@@ -63,7 +63,7 @@ before(async () => {
       venueKind: "broker",
       label: "Mock",
       adapter: "inprocess",
-      environment: "sandbox",
+      environment: "live",
       status: "validated",
       tradeTestPassedAt: new Date(),
       encryptedPayload: encryptSecret(JSON.stringify({ broker: "mock", environment: "sandbox", settledCashUsd: 100 }), key),
@@ -99,7 +99,7 @@ test("signal tick runs the full card pipeline for every symbol", { skip }, async
 
 test("resting low-urgency order is re-priced after its deadline, then cancel-all clears it", { skip }, async () => {
   const i = await m.prisma.orderIntent.create({
-    data: { workspaceId, symbol: "SPLG", side: "buy", notionalUsd: 50, status: "pending", urgency: "low" },
+    data: { workspaceId, symbol: "SPLG", side: "buy", notionalUsd: 70, status: "pending", urgency: "low" },
   });
   await m.processExecution(m.prisma, { orderIntentId: i.id });
   const first = await m.prisma.brokerOrder.findFirstOrThrow({ where: { orderIntentId: i.id } });

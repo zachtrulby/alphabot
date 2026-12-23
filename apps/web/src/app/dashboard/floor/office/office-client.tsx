@@ -6,9 +6,9 @@ import { useCallback, useEffect, useState } from "react";
 import type { StrategyProfile } from "@alphabot/core-domain";
 import { api, errText } from "@/lib/api-client";
 import { formatHitRate, formatUsd } from "@/lib/gamified-agents";
-import { DashboardNav } from "../../dashboard-nav";
-import { ViewToggle } from "../../components/view-toggle";
+import { TradingHqFrame } from "../../trading-hq/trading-hq-frame";
 import { QuantAvatar } from "../../components/quant-avatar";
+import { QuantInternalsDrawer } from "../../components/quant-internals-drawer";
 
 type Candidate = {
   id: string;
@@ -217,42 +217,37 @@ export function OfficeClient() {
 
   if (disabled) {
     return (
-      <main className="ag-shell office-shell">
+      <TradingHqFrame><main className="ag-shell office-shell">
         <h1 style={{ marginTop: 0 }}>Manager’s Office</h1>
         <p className="muted">{msg}</p>
-        <DashboardNav />
-      </main>
+      </main></TradingHqFrame>
     );
   }
 
   return (
-    <main className="ag-shell office-shell">
+    <TradingHqFrame><main className="ag-shell office-shell">
       <div className="row" style={{ justifyContent: "space-between", marginBottom: "0.65rem" }}>
         <div>
-          <p className="ag-kicker">Alphabot · manager’s office</p>
+          <p className="ag-kicker">Weekly Roster & Loadout</p>
           <h1 style={{ margin: "0.2rem 0 0", fontSize: "1.75rem", letterSpacing: "-0.02em" }}>
             Manager’s Office
           </h1>
           <p className="muted" style={{ margin: "0.35rem 0 0", maxWidth: "40rem" }}>
-            Act on board directives, send stakeholder packets upstairs, and hire from MC Universe
-            composites. Board tone pivots off Floor-wide net P/L.
+            Hire and bench Quants, assign capital slices (Specialist · Sector Scout), equip loadouts,
+            and inspect provenance. Raw strategy knobs stay in Quant Internals.
           </p>
-        </div>
-        <div className="row" style={{ gap: "0.5rem", alignItems: "flex-start", flexWrap: "wrap" }}>
-          <ViewToggle />
-          <DashboardNav includeHome={false} hideFloorBoardroom />
         </div>
       </div>
 
       <div className="row" style={{ marginBottom: "0.85rem", gap: "0.5rem", flexWrap: "wrap" }}>
-        <Link className="btn btn-ghost" href="/dashboard/campus">
-          ← Campus
-        </Link>
         <Link className="btn btn-ghost" href="/dashboard/floor">
           ← Floor
         </Link>
         <Link className="btn btn-ghost" href="/dashboard/committee">
           Boardroom →
+        </Link>
+        <Link className="btn btn-ghost" href="/dashboard/marketplace">
+          Marketplace →
         </Link>
         <div className="office-tabs" role="tablist" aria-label="Office console">
           <button
@@ -432,6 +427,13 @@ export function OfficeClient() {
                             {c.monteCarloUniverseSize.toLocaleString()} MC paths · {c.sourceMetricMode}
                             {c.blockReason ? ` · ${c.blockReason}` : ""}
                           </p>
+                          <p className="muted" style={{ margin: "0.25rem 0 0", fontSize: "0.8rem" }}>
+                            Mandate symbols:{" "}
+                            {Array.isArray(c.config?.symbols) ? c.config.symbols.join(", ") : "—"}
+                            {" · "}
+                            {(c.config?.symbols?.length ?? 0) <= 1 ? "Specialist" : "Sector Scout"}
+                          </p>
+                          <QuantInternalsDrawer config={c.config} />
                         </div>
                       </div>
                       <div className="row" style={{ gap: "0.4rem", flexWrap: "wrap" }}>
@@ -538,6 +540,6 @@ export function OfficeClient() {
           </div>
         ) : null}
       </section>
-    </main>
+    </main></TradingHqFrame>
   );
 }

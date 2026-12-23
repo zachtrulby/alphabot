@@ -1,7 +1,7 @@
 import { auth } from "@/auth";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { agentVersionConfigSchema } from "@alphabot/core-domain";
+import { agentVersionConfigSchema, toUsEquityStrategyProfile } from "@alphabot/core-domain";
 import { getWorkspaceForUser } from "@/lib/workspace";
 import { createAgentWithVersion, isGamifiedAgentsEnabled } from "@/lib/agents";
 import { assertCandidateHireAllowed, generateHiringCandidates } from "@/lib/office-candidates";
@@ -48,7 +48,6 @@ export async function POST(req: Request) {
   const {
     mode,
     displayName,
-    config,
     background,
     changeSummary,
     activate,
@@ -56,6 +55,8 @@ export async function POST(req: Request) {
     decisionCount,
     sourceMetricMode,
   } = parsed.data;
+  // US-equity workspaces: never persist crypto pairs onto hired quants.
+  const config = toUsEquityStrategyProfile(parsed.data.config);
 
   const gate = assertCandidateHireAllowed({ hitRate, decisionCount, sourceMetricMode });
   if (!gate.ok) {

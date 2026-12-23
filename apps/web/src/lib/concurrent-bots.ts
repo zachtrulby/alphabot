@@ -195,3 +195,42 @@ export async function stopBotForAgent(input: {
 
   return { ok: true, bot: updated };
 }
+
+/**
+ * Pause a quant into exit-only mode: no new buys, held shares remain monitored and exits still work.
+ * Distinct from stopBotForAgent ("stopped"), which halts all ticking and execution.
+ */
+export async function pauseBotForAgent(input: {
+  workspaceId: string;
+  agentId: string;
+  userId: string;
+}): Promise<
+  | { ok: true; bot: { id: string; status: string; agentId: string | null } | null }
+  | { ok: false; error: string; status: number }
+> {
+  const bot = await prisma.botInstance.findFirst({
+    where: {
+      workspaceId: input.workspaceId,
+      OR: [{ agentId: input.agentId }, { agentVersion: { agentId: input.agentId } }],
+    },
+    orderBy: { createdAt: "asc" },
+  });
+  if (!bot) return { ok: true, bot: null };
+  // Never wake a fully stopped bot into paused mode.
+  if (bot.status === "stopped") return { ok: true, bot };
+
+  const updated = await prisma.botInstance.update({
+    where: { id: bot.id },
+    data: { status: "paused", agentId: input.agentId },
+  });
+
+  await prisma.auditEvent.create({
+    data: {
+      userId: input.userId,
+      action: "bot_pause",
+      metaJson: { agentId: input.agentId, botInstanceId: updated.id },
+    },
+  });
+
+  return { ok: true, bot: updated };
+}

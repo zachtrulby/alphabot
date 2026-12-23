@@ -4,9 +4,11 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getWorkspaceForUser } from "@/lib/workspace";
 import { isGamifiedAgentsEnabled } from "@/lib/agents";
+import { agentVersionConfigSchema } from "@alphabot/core-domain";
 import {
   TRADING_KINDS,
   applyTradingDecision,
+  evaluateBoardImmediateApply,
   serializeTradingDecision,
 } from "@/lib/committee";
 
@@ -16,7 +18,7 @@ const createSchema = z.object({
   summary: z.string().min(1).max(240),
   detail: z.string().max(2000).optional(),
   maxNotionalUsd: z.number().positive().optional(),
-  /** Board-owned: apply immediately without President vote. */
+  /** Board-owned: only pause and genuine reduce_notional apply immediately; risk-adding kinds stay pending. */
   apply: z.boolean().optional(),
 });
 
@@ -93,10 +95,40 @@ export async function POST(req: Request) {
   });
 
   if (apply) {
+    let currentMaxNotionalUsd: number | null = null;
+    if (kind === "reduce_notional" && agentId) {
+      const target = await prisma.agent.findFirst({
+        where: { id: agentId, workspaceId: ws.id, archivedAt: null },
+        include: { activeVersion: true },
+      });
+      if (target?.activeVersion) {
+        const parsedCfg = agentVersionConfigSchema.safeParse(target.activeVersion.configJson);
+        if (parsedCfg.success) currentMaxNotionalUsd = parsedCfg.data.maxNotionalUsd;
+      }
+    }
+    const gate = evaluateBoardImmediateApply({
+      kind,
+      currentMaxNotionalUsd,
+      requestedMaxNotionalUsd: maxNotionalUsd ?? null,
+    });
+    if (!gate.allowed) {
+      // Risk-adding or unverified decisions stay pending ("open") for the owner with no side effects.
+      return NextResponse.json(
+        {
+          decision: serializeTradingDecision(decision),
+          appliedImmediately: false,
+          pendingOwnerApproval: true,
+          reason: gate.reason,
+        },
+        { status: 201 },
+      );
+    }
+
     const applied = await applyTradingDecision({
       workspaceId: ws.id,
       userId: session.user.id,
       decisionId: decision.id,
+      actor: "board",
     });
     if (!applied.ok) {
       return NextResponse.json(
@@ -111,7 +143,10 @@ export async function POST(req: Request) {
       where: { id: decision.id },
       include: { agent: { select: { id: true, displayName: true } } },
     });
-    return NextResponse.json({ decision: serializeTradingDecision(updated) }, { status: 201 });
+    return NextResponse.json(
+      { decision: serializeTradingDecision(updated), appliedImmediately: true },
+      { status: 201 },
+    );
   }
 
   return NextResponse.json({ decision: serializeTradingDecision(decision) }, { status: 201 });
