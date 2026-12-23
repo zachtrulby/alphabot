@@ -26,26 +26,27 @@ import {
 } from "@/lib/day1-onboarding";
 import {
   buildPathToFirstLiveTrade,
+  pathGatesDoneCount,
   floorCroBrief,
   type LiveReadinessLite,
 } from "@/lib/path-to-first-live-trade";
-import { requestOpenLiveReadiness } from "@/lib/live-readiness-ui";
-import { DashboardNav } from "../dashboard-nav";
-import { Day1OnboardingWizard } from "../components/day1-onboarding-wizard";
-import { KillSwitchDryRun } from "../components/kill-switch-dry-run";
-import { PathProgressBar } from "../components/path-progress-bar";
-import { QuantAvatar } from "../components/quant-avatar";
+import { PAUSE_SUPPORTED } from "../../trading-hq/trading-hq-header";
+import { TradingHqFrame } from "../../trading-hq/trading-hq-frame";
+import { Day1OnboardingWizard } from "../../components/day1-onboarding-wizard";
+import { KillSwitchDryRun } from "../../components/kill-switch-dry-run";
+import { PathProgressBar } from "../../components/path-progress-bar";
+import { QuantAvatar } from "../../components/quant-avatar";
 import {
   AgentEditorSheet,
   type AgentEditorCreateSeed,
-} from "../gamified/agent-editor-sheet";
-import { ProgressionStrip } from "./components/progression-strip";
+} from "../../gamified/agent-editor-sheet";
+import { ProgressionStrip } from "../components/progression-strip";
 import type { AgentProgressionSummary } from "@/lib/progression";
 import { useMarketplaceSandbox } from "@/lib/use-marketplace-sandbox";
 import { formatScanAge, type FloorLiveScan, type FloorTapePeek } from "@/lib/floor-live-scan";
 
 type FloorAgent = AgentSummary & {
-  botStatus?: "running" | "stopped";
+  botStatus?: "running" | "paused" | "stopped";
   botInstanceId?: string | null;
   tapePeek?: FloorTapePeek[];
   liveScan?: FloorLiveScan | null;
@@ -81,6 +82,9 @@ const BASIC_STRATEGY_SEED: AgentEditorCreateSeed = {
 };
 
 function liveStateBadge(agent: FloorAgent): { label: string; className: string } {
+  if (agent.botStatus === "paused") {
+    return { label: "Paused · no new buys", className: "floor-state floor-state--idle" };
+  }
   if (agent.botStatus !== "running") {
     return { label: "Idle", className: "floor-state floor-state--idle" };
   }
@@ -167,7 +171,6 @@ export function FloorClient() {
     isActive?: boolean;
   } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [killBusy, setKillBusy] = useState(false);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [wsSnap, setWsSnap] = useState<WorkspaceSnap | null>(null);
   const [day1, setDay1] = useState<Day1OnboardingState | null>(null);
@@ -249,8 +252,6 @@ export function FloorClient() {
   );
 
   const cashMeter = day1?.startingBudgetUsd ?? tradingBudgetUsd ?? 100;
-  const dayStop =
-    day1 != null ? CRO_RISK_POSTURES[day1.croPosture].dayStopUsd : (wsSnap?.lossLimitUsd ?? 8);
 
   const paperSoakProgress = useMemo(() => {
     const item = wsSnap?.liveReadiness?.items.find((i) => i.code === "PAPER_HIT_RATE");
@@ -274,6 +275,8 @@ export function FloorClient() {
     });
   }, [day1, wsSnap?.liveReadiness, paperSoakProgress, botMode]);
 
+  const pathGatesDone = pathGatesDoneCount(pathGates);
+
   function openHire(seed?: AgentEditorCreateSeed | null) {
     setEditTarget(null);
     setCreateSeed(seed === undefined ? BASIC_STRATEGY_SEED : seed);
@@ -292,6 +295,18 @@ export function FloorClient() {
       isActive: agent.isActive,
     });
     setSheetOpen(true);
+  }
+
+  async function pauseQuant(agent: FloorAgent) {
+    setBusyId(agent.id);
+    setMsg(null);
+    const r = await api(`/api/v1/agents/${agent.id}/bot`, {
+      method: "POST",
+      json: { action: "pause" },
+    });
+    setBusyId(null);
+    setMsg(r.ok ? `Paused ${agent.displayName}: no new buys; it keeps watching and can sell.` : errText(r.body.error));
+    void refresh();
   }
 
   async function toggleRun(agent: FloorAgent) {
@@ -333,20 +348,7 @@ export function FloorClient() {
     void refresh();
   }
 
-  async function setKill(enabled: boolean) {
-    setKillBusy(true);
-    const r = await api("/api/v1/kill-switch", {
-      method: "POST",
-      json: { enabled },
-    });
-    setKillBusy(false);
-    if (!r.ok) {
-      setMsg(errText(r.body.error));
-      return;
-    }
-    setMsg(enabled ? "Kill switch on — trading blocked." : "Kill switch off.");
-    void refreshWs();
-  }
+
 
   function onDay1Deployed(next: Day1OnboardingState) {
     setDay1(next);
@@ -371,11 +373,10 @@ export function FloorClient() {
 
   if (disabled) {
     return (
-      <main className="ag-shell">
+      <TradingHqFrame><main className="ag-shell">
         <h1 style={{ marginTop: 0 }}>Trading Floor</h1>
         <p className="muted">{msg}</p>
-        <DashboardNav />
-      </main>
+      </main></TradingHqFrame>
     );
   }
 
@@ -384,7 +385,7 @@ export function FloorClient() {
   const showFloorChrome = day1?.fundamentalsDeployed === true && !showWizard;
 
   return (
-    <main className="ag-shell floor-shell floor-shell--v3">
+    <TradingHqFrame><main className="ag-shell floor-shell floor-shell--v3">
       <div className="row" style={{ justifyContent: "space-between", marginBottom: "0.65rem" }}>
         <div>
           <p className="ag-kicker">
@@ -404,23 +405,35 @@ export function FloorClient() {
             {runningCount}/{maxConcurrent} running
           </p>
         </div>
-        <DashboardNav includeHome={false} />
       </div>
 
       {showFloorChrome && day1 ? (
-        <>
+        <details className="thq-details floor-desk-details">
+          <summary>
+            Path to first live trade · {pathGatesDone}/{pathGates.length} gates · Today P&amp;L {formatUsd(todayPnl)}
+            {wsSnap?.lossLimitUsd != null ? ` · Loss limit −${formatUsd(wsSnap.lossLimitUsd)}` : ""}
+          </summary>
           <div className="floor-cro-banner" role="status">
-            <p style={{ margin: 0 }}>{floorCroBrief(day1)}</p>
+            <p style={{ margin: 0 }}>{floorCroBrief(day1).replace(` CRO posture: ${CRO_RISK_POSTURES[day1.croPosture].blurb}.`, "")}</p>
+            <p className="muted" style={{ margin: "0.35rem 0 0" }}>
+              Day-1 CRO posture chosen at setup: {CRO_RISK_POSTURES[day1.croPosture].label} (onboarding choice, not a workspace setting).
+              {" "}
+              {wsSnap?.lossLimitUsd != null
+                ? `Workspace loss limit: −${formatUsd(wsSnap.lossLimitUsd)} on PnL since the budget started.`
+                : "No workspace loss limit is set."}
+            </p>
           </div>
           <PathProgressBar gates={pathGates} className="floor-path-bar" />
           <div className="floor-meters" aria-label="Desk meters">
             <div className="floor-meter">
               <span className="muted">Today P&amp;L</span>
               <strong className={todayPnl >= 0 ? "ok" : "bad"}>{formatUsd(todayPnl)}</strong>
-              <span className="muted">vs −${dayStop}/day stop</span>
+              <span className="muted">
+                {wsSnap?.lossLimitUsd != null ? `workspace loss limit −${formatUsd(wsSnap.lossLimitUsd)}` : "no workspace loss limit set"}
+              </span>
             </div>
             <div className="floor-meter">
-              <span className="muted">$100 T+1 cash</span>
+              <span className="muted">{"$" + cashMeter} T+1 cash</span>
               <div
                 className="floor-cash-meter"
                 role="meter"
@@ -433,43 +446,14 @@ export function FloorClient() {
               </div>
               <span className="muted">Whole shares · settled</span>
             </div>
-            <div className="floor-meter floor-meter--kill">
-              <button
-                className="btn btn-danger"
-                type="button"
-                disabled={killBusy}
-                onClick={() => void setKill(!(wsSnap?.killSwitch))}
-              >
-                {wsSnap?.killSwitch ? "Resume (Kill off)" : "Kill Switch"}
-              </button>
-              <button
-                className="btn btn-ghost"
-                type="button"
-                onClick={() => requestOpenLiveReadiness()}
-              >
-                Live Readiness
-              </button>
-            </div>
           </div>
-        </>
+        </details>
       ) : null}
 
       <div className="row" style={{ marginBottom: "1rem", gap: "0.5rem", flexWrap: "wrap" }}>
         <button className="btn" type="button" onClick={() => openHire(BASIC_STRATEGY_SEED)}>
           Hire quant
         </button>
-        <Link className="btn" href="/dashboard/floor/office">
-          Manager’s Office
-        </Link>
-        <Link className="btn btn-ghost" href="/dashboard/committee">
-          Boardroom →
-        </Link>
-        <Link className="btn btn-ghost" href="/dashboard/marketplace">
-          Marketplace →
-        </Link>
-        <Link className="btn btn-ghost" href="/dashboard/mind-map">
-          Execution Trace
-        </Link>
       </div>
 
       {msg ? <p className="muted">{msg}</p> : null}
@@ -581,8 +565,19 @@ export function FloorClient() {
                     disabled={busyId === agent.id || actionDisabledStart(agent, atCap)}
                     onClick={() => void toggleRun(agent)}
                   >
-                    {agent.botStatus === "running" ? "Stop" : "Start"}
+                    {agent.botStatus === "running" ? "Stop" : agent.botStatus === "paused" ? "Resume" : "Start"}
                   </button>
+                  {PAUSE_SUPPORTED && agent.botStatus === "running" ? (
+                    <button
+                      className="btn btn-ghost"
+                      type="button"
+                      disabled={busyId === agent.id}
+                      onClick={() => void pauseQuant(agent)}
+                      title="Pause: no new buys; the quant keeps watching and can sell what it holds."
+                    >
+                      Pause
+                    </button>
+                  ) : null}
                   <button className="btn btn-ghost" type="button" onClick={() => openModify(agent)}>
                     Modify
                   </button>
@@ -633,7 +628,7 @@ export function FloorClient() {
         onComplete={onKillDryRunComplete}
         onSkip={onKillDryRunSkip}
       />
-    </main>
+    </main></TradingHqFrame>
   );
 }
 

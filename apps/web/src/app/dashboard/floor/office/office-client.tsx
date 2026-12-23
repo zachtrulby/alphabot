@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { StrategyProfile } from "@alphabot/core-domain";
 import { api, errText } from "@/lib/api-client";
 import { formatHitRate, formatUsd } from "@/lib/gamified-agents";
-import { DashboardNav } from "../../dashboard-nav";
+import { TradingHqFrame } from "../../trading-hq/trading-hq-frame";
 import { QuantAvatar } from "../../components/quant-avatar";
 import { QuantInternalsDrawer } from "../../components/quant-internals-drawer";
 
@@ -217,16 +217,15 @@ export function OfficeClient() {
 
   if (disabled) {
     return (
-      <main className="ag-shell office-shell">
+      <TradingHqFrame><main className="ag-shell office-shell">
         <h1 style={{ marginTop: 0 }}>Manager’s Office</h1>
         <p className="muted">{msg}</p>
-        <DashboardNav />
-      </main>
+      </main></TradingHqFrame>
     );
   }
 
   return (
-    <main className="ag-shell office-shell">
+    <TradingHqFrame><main className="ag-shell office-shell">
       <div className="row" style={{ justifyContent: "space-between", marginBottom: "0.65rem" }}>
         <div>
           <p className="ag-kicker">Weekly Roster & Loadout</p>
@@ -238,7 +237,6 @@ export function OfficeClient() {
             and inspect provenance. Raw strategy knobs stay in Quant Internals.
           </p>
         </div>
-        <DashboardNav includeHome={false} />
       </div>
 
       <div className="row" style={{ marginBottom: "0.85rem", gap: "0.5rem", flexWrap: "wrap" }}>
@@ -542,6 +540,6 @@ export function OfficeClient() {
           </div>
         ) : null}
       </section>
-    </main>
+    </main></TradingHqFrame>
   );
 }
