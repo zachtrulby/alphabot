@@ -10,3 +10,4 @@ export * from "./progression.js";
 export * from "./live-readiness.js";
 export * from "./hq-events.js";
 export * from "./paper-portfolio.js";
+export * from "./balance-history.js";
