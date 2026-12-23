@@ -63,7 +63,7 @@ before(async () => {
       venueKind: "broker",
       label: "Mock",
       adapter: "inprocess",
-      environment: "sandbox",
+      environment: "live",
       status: "validated",
       tradeTestPassedAt: new Date(),
       encryptedPayload: encryptSecret(JSON.stringify({ broker: "mock", environment: "sandbox", settledCashUsd: 100 }), key),
