@@ -177,11 +177,12 @@ export async function processExecution(
   const requestedNotionalUsd = prevSizing.requestedNotionalUsd ?? Number(intent.notionalUsd);
 
   // Re-check bot state for queued bot-driven jobs: stopped blocks all orders; paused blocks buys while allowing exits.
+  // Only orders that belong to a bot run bound to a bot instance are gated. Manual intents get a
+  // "manual-intent" run with no botInstanceId on their first attempt, so a re-price attempt must not
+  // be attributed to the agent's bot (which signal ticks may have auto-created as "stopped").
   const boundBot = priorRun?.botInstanceId
     ? await prisma.botInstance.findUnique({ where: { id: priorRun.botInstanceId } })
-    : intent.botRunId && agentRef?.agentId
-      ? await prisma.botInstance.findFirst({ where: { workspaceId: ws.id, agentId: agentRef.agentId } })
-      : null;
+    : null;
   if (boundBot?.status === "stopped") {
     return reject("BOT_STOPPED", "Bot is stopped", "Queued order skipped because the quant is stopped.");
   }
