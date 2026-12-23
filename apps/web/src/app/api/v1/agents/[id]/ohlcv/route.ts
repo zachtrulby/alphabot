@@ -2,10 +2,11 @@ import { auth } from "@/auth";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import type { Timeframe } from "@alphabot/core-domain";
-import { synthesizeOhlcv } from "@alphabot/quant";
 import { prisma } from "@/lib/prisma";
 import { getWorkspaceForUser } from "@/lib/workspace";
 import { isGamifiedAgentsEnabled } from "@/lib/agents";
+import { workspaceMarketData } from "@/lib/broker";
+import { loadChartBars } from "@/lib/chart-bars";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -15,6 +16,11 @@ const querySchema = z.object({
   limit: z.coerce.number().int().min(32).max(500).default(120),
 });
 
+/**
+ * Quant desk price chart. Bars come from the workspace's real market-data feed
+ * (workspaceMarketData with mock disabled), never from stored OhlcvBar rows, which are synthetic.
+ * When the feed is missing, failing or has no bars, the response carries an honest status and no bars.
+ */
 export async function GET(req: Request, ctx: Ctx) {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -39,73 +45,26 @@ export async function GET(req: Request, ctx: Ctx) {
 
   const { symbol, timeframe, limit } = parsed.data;
   const tf = timeframe as Timeframe;
-  const seedParam = url.searchParams.get("seedIfEmpty");
-  const seedIfEmpty = seedParam !== "0" && seedParam !== "false";
 
-  let rows = await prisma.ohlcvBar.findMany({
-    where: { workspaceId: ws.id, symbol, timeframe: tf },
-    orderBy: { ts: "desc" },
-    take: limit,
+  const result = await loadChartBars({
+    workspaceId: ws.id,
+    symbol,
+    timeframe: tf,
+    limit,
+    resolveSource: () => workspaceMarketData(ws.id, false),
   });
-
-  let seeded = false;
-  if (rows.length < 16 && seedIfEmpty) {
-    const synth = synthesizeOhlcv(symbol, tf, limit, 42);
-    for (const b of synth) {
-      await prisma.ohlcvBar.upsert({
-        where: {
-          workspaceId_symbol_timeframe_ts: {
-            workspaceId: ws.id,
-            symbol,
-            timeframe: tf,
-            ts: new Date(b.ts),
-          },
-        },
-        create: {
-          workspaceId: ws.id,
-          symbol,
-          timeframe: tf,
-          ts: new Date(b.ts),
-          open: b.open,
-          high: b.high,
-          low: b.low,
-          close: b.close,
-          volume: b.volume,
-        },
-        update: {
-          open: b.open,
-          high: b.high,
-          low: b.low,
-          close: b.close,
-          volume: b.volume,
-        },
-      });
-    }
-    seeded = true;
-    rows = await prisma.ohlcvBar.findMany({
-      where: { workspaceId: ws.id, symbol, timeframe: tf },
-      orderBy: { ts: "desc" },
-      take: limit,
-    });
-  }
-
-  const bars = rows
-    .slice()
-    .reverse()
-    .map((r) => ({
-      ts: r.ts.toISOString(),
-      open: Number(r.open),
-      high: Number(r.high),
-      low: Number(r.low),
-      close: Number(r.close),
-      volume: Number(r.volume),
-    }));
 
   return NextResponse.json({
     agentId: id,
     symbol,
     timeframe: tf,
-    seeded,
-    bars,
+    // Kept for older clients: the chart is never seeded with synthetic bars any more.
+    seeded: false,
+    status: result.status,
+    source: result.source,
+    reason: result.reason,
+    cached: result.cached,
+    asOf: result.fetchedAt,
+    bars: result.bars,
   });
 }

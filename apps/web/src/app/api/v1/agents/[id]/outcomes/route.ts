@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { getWorkspaceForUser } from "@/lib/workspace";
 import { isGamifiedAgentsEnabled } from "@/lib/agents";
 import { isLedgerOutcome } from "@/lib/outcomes";
+import { tapePnlPct } from "@/lib/trade-tape";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -66,6 +67,7 @@ export async function GET(req: Request, ctx: Ctx) {
       hit: o.hit,
       pnlUsd: Number(o.pnlUsd),
       notionalUsd: Number(o.notionalUsd),
+      pnlPct: tapePnlPct(Number(o.pnlUsd), Number(o.notionalUsd)),
       orderIntentId: o.orderIntentId,
       brokerOrderId: o.brokerOrderId,
       simulationRunId: o.simulationRunId,

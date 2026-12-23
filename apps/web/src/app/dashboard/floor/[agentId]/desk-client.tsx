@@ -51,7 +51,9 @@ export function DeskClient({ agentId }: { agentId: string }) {
   const [pnl, setPnl] = useState<PnlSummary | null>(null);
   const [bars, setBars] = useState<ChartBar[]>([]);
   const [markers, setMarkers] = useState<ChartMarker[]>([]);
-  const [chartSeeded, setChartSeeded] = useState(false);
+  const [chartStatus, setChartStatus] = useState<string | null>(null);
+  const [chartReason, setChartReason] = useState<string | null>(null);
+  const [chartSource, setChartSource] = useState<string | null>(null);
   const [chartLoading, setChartLoading] = useState(false);
   const [symbol, setSymbol] = useState<string>("");
   const [timeframe, setTimeframe] = useState<string>("1h");
@@ -123,7 +125,7 @@ export function DeskClient({ agentId }: { agentId: string }) {
     setChartLoading(true);
     const tf = timeframe || "1h";
     const [ohlcv, marks] = await Promise.all([
-      api<{ bars: ChartBar[]; seeded?: boolean }>(
+      api<{ bars: ChartBar[]; status?: string; reason?: string | null; source?: string | null }>(
         `/api/v1/agents/${agentId}/ohlcv?symbol=${encodeURIComponent(symbol)}&timeframe=${encodeURIComponent(tf)}&limit=120`,
       ),
       api<{ markers: ChartMarker[] }>(
@@ -132,7 +134,15 @@ export function DeskClient({ agentId }: { agentId: string }) {
     ]);
     if (ohlcv.ok) {
       setBars(ohlcv.body.bars ?? []);
-      setChartSeeded(Boolean(ohlcv.body.seeded));
+      setChartStatus(ohlcv.body.status ?? (ohlcv.body.bars?.length ? "ok" : "empty"));
+      setChartReason(ohlcv.body.reason ?? null);
+      setChartSource(ohlcv.body.source ?? null);
+    } else {
+      // Do not keep showing old bars when the chart source fails.
+      setBars([]);
+      setChartStatus("unavailable");
+      setChartReason("Real price data is unavailable right now.");
+      setChartSource(null);
     }
     if (marks.ok) setMarkers(marks.body.markers ?? []);
     setChartLoading(false);
@@ -381,7 +391,9 @@ export function DeskClient({ agentId }: { agentId: string }) {
           markers={chartMarkers}
           symbol={symbol || "—"}
           timeframe={timeframe}
-          seeded={chartSeeded}
+          status={chartStatus}
+          reason={chartReason}
+          source={chartSource}
           loading={chartLoading}
         />
         <TradeTape agentId={agentId} mode={mode} initial={outcomes} />

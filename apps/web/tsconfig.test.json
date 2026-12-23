@@ -23,6 +23,9 @@
     "src/lib/provenance-audit-stamp.ts",
     "src/lib/live-readiness-ui.ts",
     "src/lib/floor-live-scan.ts",
+    "src/lib/chart-bars.ts",
+    "src/lib/trade-tape.ts",
+    "src/lib/balance-history.ts",
     "src/lib/office-candidates-config.ts",
     "src/lib/committee-policy.ts",
     "test/**/*"

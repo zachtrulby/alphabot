@@ -99,6 +99,7 @@ model Workspace {
   betaFeedback                BetaFeedback[]
   hqEvents                    HqEvent[]
   hqSimSessions               HqSimSession[]
+  balanceSnapshots            BalanceSnapshot[]
   createdAt                   DateTime           @default(now())
   updatedAt                   DateTime           @updatedAt
 }
@@ -679,4 +680,25 @@ model HqSimSession {
   createdAt   DateTime  @default(now())
 
   @@index([workspaceId, createdAt])
+}
+
+/// Point-in-time balance for one workspace and one mode (paper | live), recorded by the worker.
+/// Null means unknown; never stored as zero. Additive table: nothing else references it.
+model BalanceSnapshot {
+  id             String    @id @default(cuid())
+  workspaceId    String
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// "paper" | "live"
+  mode           String
+  capturedAt     DateTime  @default(now())
+  cashUsd        Decimal?  @db.Decimal(20, 8)
+  positionsValueUsd Decimal? @db.Decimal(20, 8)
+  totalBalanceUsd Decimal? @db.Decimal(20, 8)
+  /// "ok" | "partial" (some values unknown) | "unavailable" (nothing could be read)
+  status         String    @default("ok")
+  /// Where the values came from, e.g. "paper_portfolio" or "broker_account_state".
+  source         String?
+  detail         String?
+
+  @@index([workspaceId, mode, capturedAt])
 }
